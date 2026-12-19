@@ -1,0 +1,121 @@
+{
+  "name": "vibemap",
+  "displayName": "Vibemap",
+  "description": "Mind maps kept as text in git: edit them as maps, see their changes on the map, stage or revert each node.",
+  "version": "0.1.0",
+  "publisher": "vibemap",
+  "engines": {
+    "vscode": "^1.90.0"
+  },
+  "categories": [
+    "Visualization",
+    "SCM Providers",
+    "Other"
+  ],
+  "main": "./dist/extension.js",
+  "activationEvents": [],
+  "contributes": {
+    "customEditors": [
+      {
+        "viewType": "vibemap.map",
+        "displayName": "Vibemap",
+        "selector": [
+          {
+            "filenamePattern": "*.vmap"
+          }
+        ],
+        "priority": "default"
+      }
+    ],
+    "languages": [
+      {
+        "id": "vibemap",
+        "aliases": [
+          "Vibemap"
+        ],
+        "extensions": [
+          ".vmap"
+        ]
+      }
+    ],
+    "commands": [
+      {
+        "command": "vibemap.openAsText",
+        "title": "Open as Text",
+        "category": "Vibemap",
+        "icon": "$(go-to-file)"
+      },
+      {
+        "command": "vibemap.openAsMap",
+        "title": "Open as Map",
+        "category": "Vibemap",
+        "icon": "$(type-hierarchy)"
+      },
+      {
+        "command": "vibemap.addChild",
+        "title": "Add Child",
+        "category": "Vibemap"
+      },
+      {
+        "command": "vibemap.addFreeChild",
+        "title": "Add Child of the Second Kind",
+        "category": "Vibemap"
+      }
+    ],
+    "menus": {
+      "editor/title": [
+        {
+          "command": "vibemap.openAsText",
+          "when": "activeCustomEditorId == 'vibemap.map'",
+          "group": "navigation"
+        },
+        {
+          "command": "vibemap.openAsMap",
+          "when": "resourceExtname == '.vmap' && activeEditor == 'workbench.editors.files.textFileEditor'",
+          "group": "navigation"
+        }
+      ],
+      "commandPalette": [
+        {
+          "command": "vibemap.openAsText",
+          "when": "activeCustomEditorId == 'vibemap.map'"
+        },
+        {
+          "command": "vibemap.openAsMap",
+          "when": "resourceExtname == '.vmap'"
+        },
+        {
+          "command": "vibemap.addChild",
+          "when": "activeCustomEditorId == 'vibemap.map'"
+        },
+        {
+          "command": "vibemap.addFreeChild",
+          "when": "activeCustomEditorId == 'vibemap.map'"
+        }
+      ]
+    },
+    "keybindings": [
+      {
+        "key": "insert",
+        "command": "vibemap.addChild",
+        "when": "activeCustomEditorId == 'vibemap.map' && focusedCustomEditorIsEditable"
+      },
+      {
+        "key": "shift+insert",
+        "command": "vibemap.addFreeChild",
+        "when": "activeCustomEditorId == 'vibemap.map' && focusedCustomEditorIsEditable"
+      }
+    ]
+  },
+  "scripts": {
+    "build": "node build.mjs",
+    "package": "node build.mjs && vsce package --no-dependencies --skip-license --allow-missing-repository --out vibemap.vsix"
+  },
+  "devDependencies": {
+    "@types/node": "^20.19.43",
+    "@types/vscode": "^1.90.0",
+    "@vscode/vsce": "^4.1.1",
+    "esbuild": "^0.25.12",
+    "typescript": "5.9"
+  }
+}

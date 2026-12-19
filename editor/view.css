@@ -1,0 +1,232 @@
+.vm-root {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  --vm-added: var(--vscode-gitDecoration-addedResourceForeground, #2f9e44);
+  --vm-removed: var(--vscode-gitDecoration-deletedResourceForeground, #d9480f);
+  --vm-changed: var(--vscode-gitDecoration-modifiedResourceForeground, #c28a00);
+  --vm-added-bg: var(--vscode-diffEditor-insertedTextBackground, rgba(47, 158, 68, 0.16));
+  --vm-removed-bg: var(--vscode-diffEditor-removedTextBackground, rgba(217, 72, 15, 0.13));
+  --vm-font: var(--vscode-font-family, system-ui, -apple-system, 'Segoe UI', sans-serif);
+  --vm-panel-bg: var(--vscode-editorWidget-background, #ffffff);
+  --vm-panel-fg: var(--vscode-foreground, #333);
+  --vm-panel-border: var(--vscode-widget-border, var(--vscode-editorWidget-border, #d8dde3));
+  --vm-button-bg: var(--vscode-button-secondaryBackground, #eef1f4);
+  --vm-button-fg: var(--vscode-button-secondaryForeground, #333);
+  --vm-button-hover: var(--vscode-button-secondaryHoverBackground, #e2e6ea);
+  font-family: var(--vm-font);
+}
+.vm-map {
+  width: 100%;
+  height: 100%;
+}
+
+/* ------------------------------------------------ changes on nodes */
+
+/* Not staged: dashed and a little faded. Staged: solid. */
+.me-tpc.vm-ch {
+  position: relative;
+  outline-offset: 2px;
+}
+.me-tpc.vm-ch.vm-unstaged {
+  outline: 2px dashed var(--vm-c);
+}
+.me-tpc.vm-ch.vm-staged {
+  outline: 2px solid var(--vm-c);
+}
+.me-tpc.vm-ch.selected {
+  outline-color: var(--selected);
+}
+.me-tpc.vm-added {
+  --vm-c: var(--vm-added);
+  background-color: var(--vm-added-bg) !important;
+}
+.me-tpc.vm-added.vm-unstaged {
+  opacity: 0.7;
+}
+.me-tpc.vm-removed {
+  --vm-c: var(--vm-removed);
+  background-color: var(--vm-removed-bg) !important;
+  opacity: 0.75;
+}
+.me-tpc.vm-removed .text {
+  text-decoration: line-through;
+  text-decoration-color: var(--vm-removed);
+  text-decoration-thickness: 2px;
+}
+.me-tpc.vm-changed {
+  --vm-c: var(--vm-changed);
+}
+.me-tpc .vm-old {
+  pointer-events: none;
+  color: var(--vm-removed);
+  text-decoration: line-through;
+  text-decoration-thickness: 2px;
+  opacity: 0.85;
+  margin-right: 0.5em;
+}
+.me-tpc .vm-old + .text {
+  color: var(--vm-added);
+}
+
+/* A folded node with changes inside. */
+.me-tpc.vm-inside::after {
+  content: '';
+  position: absolute;
+  top: -4px;
+  right: -4px;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--vm-changed);
+  box-shadow: 0 0 0 2px var(--bgcolor);
+}
+
+/* ------------------------------------------------ the buttons of a change */
+
+.vm-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px 3px 2px 8px;
+  white-space: nowrap;
+  font: 12px/1 var(--vm-font);
+  color: var(--vm-panel-fg);
+  background: var(--vm-panel-bg);
+  border: 1px solid var(--vm-panel-border);
+  border-radius: 6px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.16);
+  cursor: default;
+  text-decoration: none;
+  opacity: 1;
+}
+.vm-pill.vm-float {
+  display: none;
+  position: absolute;
+  z-index: 25;
+}
+.vm-pill.vm-inline {
+  box-shadow: none;
+}
+.vm-label {
+  margin-right: 4px;
+  opacity: 0.8;
+}
+.vm-btn {
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  font: 600 15px/22px var(--vm-font);
+  color: var(--vm-panel-fg);
+  background: transparent;
+  cursor: pointer;
+}
+.vm-btn:hover {
+  background: var(--vm-button-hover);
+}
+.vm-btn.vm-stage {
+  color: var(--vm-added);
+}
+.vm-btn.vm-revert {
+  color: var(--vm-removed);
+}
+
+/* ------------------------------------------------ the bar of changes */
+
+.vm-bar {
+  position: absolute;
+  top: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 30;
+  max-width: calc(100% - 20px);
+  padding: 6px 8px;
+  font-size: 12px;
+  color: var(--vm-panel-fg);
+  background: var(--vm-panel-bg);
+  border: 1px solid var(--vm-panel-border);
+  border-radius: 8px;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.1);
+}
+.vm-row,
+.vm-item,
+.vm-legend {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.vm-item,
+.vm-legend {
+  margin-top: 6px;
+}
+.vm-legend {
+  opacity: 0.85;
+}
+.vm-count {
+  font-weight: 600;
+  padding: 0 2px;
+}
+.vm-unstaged-count {
+  color: var(--vm-changed);
+}
+.vm-staged-count {
+  color: var(--vm-added);
+}
+.vm-clean {
+  opacity: 0.7;
+}
+.vm-bar-btn {
+  padding: 3px 8px;
+  border: 0;
+  border-radius: 4px;
+  font: 12px var(--vm-font);
+  color: var(--vm-button-fg);
+  background: var(--vm-button-bg);
+  cursor: pointer;
+}
+.vm-bar-btn:hover {
+  background: var(--vm-button-hover);
+}
+.vm-key {
+  padding: 1px 6px;
+  border-radius: 3px;
+  outline: 1.5px dashed var(--vm-c);
+}
+.vm-key.vm-added {
+  --vm-c: var(--vm-added);
+  background: var(--vm-added-bg);
+}
+.vm-key.vm-removed {
+  --vm-c: var(--vm-removed);
+  background: var(--vm-removed-bg);
+  text-decoration: line-through;
+}
+.vm-key.vm-changed {
+  --vm-c: var(--vm-changed);
+}
+.vm-key .vm-old {
+  color: var(--vm-removed);
+  text-decoration: line-through;
+}
+.vm-sep {
+  margin-left: 4px;
+}
+.vm-item-name {
+  max-width: 260px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.vm-locked .vm-map {
+  opacity: 0.45;
+  pointer-events: none;
+}
+.vm-locked .vm-bar,
+.vm-locked .vm-float {
+  display: none !important;
+}
