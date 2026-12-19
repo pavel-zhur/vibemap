@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta http-equiv="X-UA-Compatible" content="ie=edge" />
+  <title>Mind Elixir</title>
+  <style>
+    /* test tailwind compatibility */
+    *,
+    ::before,
+    ::after {
+      box-sizing: border-box;
+      border-width: 0;
+      border-style: solid;
+      border-color: #e5e7eb;
+    }
+
+    #map,
+    #map2 {
+      margin-top: 30px;
+      height: 300px;
+      width: 100%;
+    }
+  </style>
+</head>
+
+<body>
+  <div id="map" class="me-md"></div>
+  <div id="map2"></div>
+  <div id="outline" class="me-md"></div>
+  <script type="module">
+    import 'katex/dist/katex.min.css'
+    import MindElixir from '/src/index.ts'
+    import { Outliner } from '/src/outliner/index.ts'
+    import { renderMarkdown } from '/src/dev.markdown.ts'
+    window.MindElixir = MindElixir
+    window.Outliner = Outliner
+    window.E = MindElixir.E
+    window.renderMarkdown = renderMarkdown
+  </script>
+</body>
+
+</html>

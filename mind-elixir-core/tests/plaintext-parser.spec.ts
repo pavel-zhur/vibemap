@@ -1,0 +1,110 @@
+import { test, expect } from './mind-elixir-test'
+import { plaintextToMindElixir, type NodePlaintextMeta } from '../src/utils/plaintextToMindElixir'
+import { mindElixirToPlaintext } from '../src/utils/mindElixirToPlaintext'
+
+test('Parse plaintext with MathJax and styles', () => {
+  const plaintext = [
+    '- Root Node',
+    '  - $x = \\frac{-b \\pm \\sqrt{b^2-4ac}}{2a}$',
+    '  - 勾股定理: $a^2 + b^2 = c^2$',
+    '  - Child Node 3-3 [^id5] {"fontFamily": "Arial", "fontWeight": "bold"}',
+    '  - Node with ID [^node-1]',
+    '  - Node with style {"color": "red"}',
+    '  - Edge case {2a} is not style',
+  ].join('\n')
+
+  const result = plaintextToMindElixir(plaintext)
+
+  const children = result.nodeData.children!
+  expect(children.length).toBe(6)
+
+  // MathJax equation
+  expect(children[0].topic).toBe('$x = \\frac{-b \\pm \\sqrt{b^2-4ac}}{2a}$')
+  expect(children[0].style).toBeUndefined()
+
+  // Chinese MathJax equation
+  expect(children[1].topic).toBe('勾股定理: $a^2 + b^2 = c^2$')
+  expect(children[1].style).toBeUndefined()
+
+  // Node with refId and style
+  expect(children[2].topic).toBe('Child Node 3-3')
+  expect(children[2].style).toEqual({ fontFamily: 'Arial', fontWeight: 'bold' })
+  expect((children[2].metadata as NodePlaintextMeta)?.refId).toBe('id5')
+
+  // Node with ID
+  expect(children[3].topic).toBe('Node with ID')
+  expect((children[3].metadata as NodePlaintextMeta)?.refId).toBe('node-1')
+
+  // Node with style
+  expect(children[4].topic).toBe('Node with style')
+  expect(children[4].style).toEqual({ color: 'red' })
+
+  // Edge case
+  expect(children[5].topic).toBe('Edge case {2a} is not style')
+  expect(children[5].style).toBeUndefined()
+})
+
+test('A topic containing a line break survives the round-trip', () => {
+  // Shift+Enter keeps line breaks inside a topic, but a newline is also this
+  // format's record separator — writing it raw turns the remainder into a
+  // top-level line, which then triggers the synthetic-root path and shifts the
+  // whole tree down one level.
+  const data = {
+    nodeData: {
+      id: 'root',
+      topic: 'root',
+      children: [
+        { id: 'a', topic: 'first\nsecond' },
+        { id: 'b', topic: 'plain' },
+      ],
+    },
+  }
+
+  const plaintext = mindElixirToPlaintext(data as any)
+  expect(plaintext).not.toContain('first\nsecond')
+
+  const back = plaintextToMindElixir(plaintext)
+  expect(back.nodeData.topic).toBe('root')
+  expect(back.nodeData.children?.map(c => c.topic)).toEqual(['first\nsecond', 'plain'])
+})
+
+test('Backslashes are not swallowed by the escaping', () => {
+  const plaintext = ['- root', '  - path\\\\to\\\\file', '  - tail\\nslash'].join('\n')
+  const result = plaintextToMindElixir(plaintext)
+  expect(result.nodeData.children?.map(c => c.topic)).toEqual(['path\\to\\file', 'tail\nslash'])
+})
+
+test('Topics starting with > or } and arrow labels containing - survive the round-trip', () => {
+  const data = {
+    nodeData: {
+      id: 'r',
+      topic: 'Root',
+      children: [
+        { id: 'a', topic: '> quoted reply', children: [{ id: 'a1', topic: 'sub' }] },
+        { id: 'b', topic: '} closing brace' },
+        { id: 'c', topic: 'next' },
+      ],
+    },
+    arrows: [
+      { id: 'x', label: 'follow-up', from: 'a', to: 'c' },
+      { id: 'y', label: 'A->B', from: 'a', to: 'b', bidirectional: true },
+    ],
+  }
+
+  const text = mindElixirToPlaintext(data as any)
+  const back = plaintextToMindElixir(text)
+
+  expect(back.nodeData.children?.map(n => n.topic)).toEqual(['> quoted reply', '} closing brace', 'next'])
+  expect(back.nodeData.children?.[0].children?.map(n => n.topic)).toEqual(['sub'])
+  expect(back.summaries).toBeUndefined()
+  expect(back.arrows?.map(a => a.label)).toEqual(['follow-up', 'A->B'])
+
+  // Writing the parsed data back must reproduce the exact same plaintext
+  expect(mindElixirToPlaintext(back)).toBe(text)
+})
+
+test('An arrow-like line that does not match the arrow grammar is kept as a node', () => {
+  const result = plaintextToMindElixir(['- root', '  - > not an arrow'].join('\n'))
+  expect(result.nodeData.children?.map(n => n.topic)).toEqual(['> not an arrow'])
+  expect(result.arrows).toBeUndefined()
+})
