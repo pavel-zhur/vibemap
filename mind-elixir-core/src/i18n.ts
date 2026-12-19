@@ -11,6 +11,16 @@ export type LangPack = {
   linkBidirectional: string
   clickTips: string
   summary: string
+  /* added in this fork; a locale without them shows the English ones */
+  addFreeChild?: string
+  addComment?: string
+  outline?: string
+  childrenGrow?: string
+  growUp?: string
+  growDown?: string
+  growLeft?: string
+  growRight?: string
+  growBoth?: string
 }
 
 export const cn: LangPack = {
@@ -58,6 +68,15 @@ export const en: LangPack = {
   linkBidirectional: 'Bidirectional Link',
   clickTips: 'Please click the target node',
   summary: 'Summary',
+  addFreeChild: 'Add a child of the second kind',
+  addComment: 'Add comment',
+  outline: 'Outline',
+  childrenGrow: 'Children grow',
+  growUp: 'Up',
+  growDown: 'Down',
+  growLeft: 'Left',
+  growRight: 'Right',
+  growBoth: 'Both sides',
 }
 
 export const ru: LangPack = {
@@ -73,6 +92,15 @@ export const ru: LangPack = {
   linkBidirectional: 'Двунаправленная ссылка',
   clickTips: 'Пожалуйста, нажмите на целевой узел',
   summary: 'Описание',
+  addFreeChild: 'Добавить ребёнка второго вида',
+  addComment: 'Добавить комментарий',
+  outline: 'Обводка',
+  childrenGrow: 'Дети растут',
+  growUp: 'Вверх',
+  growDown: 'Вниз',
+  growLeft: 'Влево',
+  growRight: 'Вправо',
+  growBoth: 'В обе стороны',
 }
 
 export const ja: LangPack = {

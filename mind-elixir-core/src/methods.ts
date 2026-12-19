@@ -162,6 +162,7 @@ const methods = {
     this.nodes = undefined
     this.root = undefined
     this.summarySvg = undefined
+    this.outlineSvg = undefined
     this.labelContainer = undefined
     // Everything below holds onto the diagram itself or the whole instance, so
     // leaving any of them behind keeps detached DOM and full data trees alive.

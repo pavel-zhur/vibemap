@@ -5,7 +5,45 @@ import org from 'mind-elixir-src/exampleData/org'
 
 const n = (topic: string, children: any[] = []) => ({ topic, id: Math.random().toString(16).slice(2, 18), children })
 
+// a node with extras: where its children grow, its comment, its children of the second kind
+const x = (node: any, extra: { grow?: string; comment?: any; free?: any[] }) => ({
+  ...node,
+  ...(extra.grow ? { grow: extra.grow } : {}),
+  ...(extra.comment ? { comment: extra.comment } : {}),
+  ...(extra.free ? { freeChildren: extra.free } : {}),
+})
+
+function houseMap() {
+  const kitchen = x(n('Кухня', [n('Плита'), n('Холодильник'), n('Стол и стулья')]), {
+    grow: 'down',
+    comment: n('Заказать до марта'),
+  })
+  const shelf = x(n('Шкаф', [n('Полки'), n('Ящики')]), { grow: 'up' })
+  const bedroom = x(n('Спальня', [n('Кровать'), shelf, n('Лампа')]), { free: [n('Светлые шторы?')] })
+  const garden = x(n('Сад', [n('Яблоня'), n('Грядки'), n('Беседка')]), {
+    grow: 'up',
+    comment: x(n('Весной', [n('Купить семена'), n('Нанять садовника')]), { grow: 'left' }),
+  })
+  const budget = n('Бюджет', [n('Ремонт'), n('Мебель'), n('Сад')])
+  const root = x(n('Новый дом', [kitchen, bedroom, garden, budget]), { comment: n('Переезд летом') })
+  kitchen.direction = 1
+  bedroom.direction = 1
+  garden.direction = 0
+  budget.direction = 0
+  return {
+    nodeData: root,
+    arrows: [],
+    summaries: [
+      { id: 'o-kitchen', parent: root.id, start: 0, end: 0, label: '', kind: 'outline' },
+      { id: 'o-shelf', parent: bedroom.id, start: 1, end: 1, label: '', kind: 'outline' },
+      { id: 'o-bedroom', parent: root.id, start: 1, end: 1, label: '', kind: 'outline' },
+      { id: 's-budget', parent: budget.id, start: 0, end: 2, label: 'около 2 млн' },
+    ],
+  }
+}
+
 const maps: Record<string, { label: string; make: () => any }> = {
+  house: { label: 'Направления и комментарии', make: houseMap },
   who: {
     label: 'Кто что решает',
     make: () => ({
@@ -40,6 +78,7 @@ const layouts: Record<string, { label: string; value: number }> = {
   left: { label: 'Влево', value: MindElixir.LEFT },
   right: { label: 'Вправо', value: MindElixir.RIGHT },
   down: { label: 'Вниз', value: MindElixir.DOWN },
+  up: { label: 'Вверх', value: MindElixir.UP },
 }
 
 const plain = (base: any) => ({ ...base, palette: [base === MindElixir.DARK_THEME ? '#a0aec0' : '#5c6b7a'] })
@@ -49,7 +88,7 @@ const themes: Record<string, { label: string; theme: () => any }> = {
   dark: { label: 'Тёмная', theme: () => plain(MindElixir.DARK_THEME) },
 }
 
-const state = { map: 'who', layout: 'side', theme: 'plain' }
+const state = { map: 'house', layout: 'side', theme: 'plain' }
 Object.assign(state, JSON.parse(localStorage.getItem('vibemap:state') || '{}'))
 
 const mind = new MindElixir({ el: '#map', direction: layouts[state.layout].value, contextMenu: { locale: ru } })
@@ -97,6 +136,14 @@ buttons('layouts', layouts, 'layout')
 buttons('themes', themes, 'theme')
 
 mind.bus.addListener('operation', () => localStorage.setItem(saveKey(), mind.getDataString()))
+// the root's own menu changes the map's direction: keep the buttons in step
+mind.bus.addListener('changeDirection', direction => {
+  const key = Object.keys(layouts).find(k => layouts[k].value === direction)
+  if (!key || key === state.layout) return
+  state.layout = key
+  localStorage.setItem('vibemap:state', JSON.stringify(state))
+  document.querySelectorAll<HTMLButtonElement>('#layouts button').forEach(b => b.classList.toggle('on', b.dataset.key === key))
+})
 
 document.getElementById('reset')!.onclick = () => {
   localStorage.removeItem(saveKey())

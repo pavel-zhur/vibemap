@@ -4,6 +4,7 @@ import type { Topic, Wrapper, Parent, Children, Expander } from '../types/dom'
 import { DirectionClass, type NodeObj } from '../types/index'
 import { encodeHTML, getOffsetLT } from '../utils/index'
 import { layoutChildren } from './layout'
+import { appendExtras } from './grow'
 
 // DOM manipulation
 export const findEle = function (this: MindElixir, id: string, el?: HTMLElement) {
@@ -128,6 +129,7 @@ export const createWrapper = function (this: MindElixir, nodeObj: NodeObj, omitC
       grp.appendChild(children)
     }
   }
+  appendExtras(this, p, nodeObj)
   return { grp, top: p, tpc }
 }
 
@@ -164,8 +166,20 @@ export const createMain = function (directionClass: DirectionClass): HTMLElement
 export const directionOf = function (el: Element): DirectionClass {
   const cls = el.classList
   if (cls.contains(DirectionClass.DOWN)) return DirectionClass.DOWN
+  if (cls.contains(DirectionClass.UP)) return DirectionClass.UP
   if (cls.contains(DirectionClass.LHS)) return DirectionClass.LHS
   return DirectionClass.RHS
+}
+
+function caretToEnd(div: HTMLElement) {
+  const range = document.createRange()
+  range.selectNodeContents(div)
+  range.collapse(false)
+  const selection = window.getSelection()
+  if (selection) {
+    selection.removeAllRanges()
+    selection.addRange(range)
+  }
 }
 
 export function selectText(div: HTMLElement) {
@@ -196,7 +210,7 @@ export function selectText(div: HTMLElement) {
  * keeps the wrap). Escape cancels — the editor text is reset to `original`
  * before blur, so the caller's commit policy sees unchanged input and reverts.
  */
-const bindEditorKeydown = function (div: HTMLElement, container: HTMLElement, original: string) {
+const bindEditorKeydown = function (div: HTMLElement, container: HTMLElement, original: string, onTab?: () => void) {
   let compositionJustEnded = false
   div.addEventListener('compositionend', () => {
     compositionJustEnded = true
@@ -210,7 +224,12 @@ const bindEditorKeydown = function (div: HTMLElement, container: HTMLElement, or
     if (e.isComposing || e.keyCode === 229) return
     if (compositionJustEnded && (e.key === 'Enter' || e.key === 'Escape')) return
 
-    if (e.key === 'Enter' || e.key === 'Tab') {
+    if (e.key === 'Tab' && onTab) {
+      e.preventDefault()
+      div.blur()
+      container.focus()
+      onTab()
+    } else if (e.key === 'Enter' || e.key === 'Tab') {
       // keep wrap for shift enter
       if (e.shiftKey) return
 
@@ -250,14 +269,22 @@ export const openInlineEditor = function (options: {
   onCommit: (content: string) => void
   /** Extra blur-time restore (e.g. the topic selection outline). */
   onRestore?: () => void
+  /**
+   * Start from this text instead of `original`, with the caret at its end
+   * (typing over a node). Esc still brings `original` back.
+   */
+  text?: string
+  /** Tab: commit, then this. Without it Tab commits like Enter. */
+  onTab?: () => void
 }) {
-  const { mei, editor, host, original, onCommit, onRestore } = options
+  const { mei, editor, host, original, onCommit, onRestore, text, onTab } = options
   editor.id = 'input-box'
-  editor.textContent = original
+  editor.textContent = text ?? original
   editor.contentEditable = 'plaintext-only'
   editor.spellcheck = false
-  selectText(editor)
-  bindEditorKeydown(editor, mei.container, original)
+  if (text === undefined) selectText(editor)
+  else caretToEnd(editor)
+  bindEditorKeydown(editor, mei.container, original, onTab)
   host.style.opacity = '0'
 
   editor.addEventListener('blur', () => {
@@ -271,7 +298,14 @@ export const openInlineEditor = function (options: {
   })
 }
 
-export const editTopic = function (this: MindElixir, el: Topic) {
+/**
+ * Edit a node's text in place.
+ *
+ * `options.text`: start from this text, caret at the end, instead of the
+ * node's text all selected (typing over a node). Tab, while editing a child,
+ * switches it to the other kind of child and goes on editing it there.
+ */
+export const editTopic = function (this: MindElixir, el: Topic, options?: { text?: string }) {
   console.time('editTopic')
   if (!el) return
   const div = document.createElement('div')
@@ -318,6 +352,16 @@ export const editTopic = function (this: MindElixir, el: Topic) {
     editor: div,
     host: textEl,
     original: originalContent,
+    text: options?.text,
+    onTab:
+      node.parent && node.parent.comment !== node
+        ? async () => {
+            await this.switchChildKind(this.findEle(node.id))
+            const moved = this.findEle(node.id)
+            this.selectNode(moved)
+            this.editTopic(moved, { text: node.topic })
+          }
+        : undefined,
     onRestore: () => {
       el.style.outline = ''
     },

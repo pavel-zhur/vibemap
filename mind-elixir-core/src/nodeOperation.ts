@@ -3,9 +3,10 @@ import { fillParent, refreshIds, unionTopics } from './utils/index'
 import { createExpander, shapeTpc } from './utils/dom'
 import { deepClone } from './utils/index'
 import type { Children, Topic } from './types/dom'
-import { DirectionClass, type NodeObj } from './types/index'
-import { insertNodeObj, insertParentNodeObj, removeNodeObj, moveNodeObj, isDescendantOrSelf } from './utils/objectManipulation'
+import { DirectionClass, type Grow, type NodeObj } from './types/index'
+import { insertNodeObj, insertParentNodeObj, removeNodeObj, moveNodeObj, isDescendantOrSelf, siblingsOf } from './utils/objectManipulation'
 import { addChildDom, removeNodeDom } from './utils/domManipulation'
+import { commentBoxOf, createFreeBox, expanderOf, freeBoxOf, isComment, isFreeChild, opposite, placeOf, renderExtras } from './utils/grow'
 import { LEFT, RIGHT, SIDE } from './const'
 
 const typeMap: Record<string, InsertPosition> = {
@@ -63,10 +64,13 @@ export const insertSibling = function (this: MindElixir, type: 'before' | 'after
   const nodeEle = el || this.currentNode
   if (!nodeEle) return
   const nodeObj = nodeEle.nodeObj
+  // a comment has no siblings
+  if (nodeObj.parent && isComment(nodeObj)) return
+  const isMain = !!nodeObj.parent && !nodeObj.parent.parent && !isFreeChild(nodeObj)
   if (!nodeObj.parent) {
     this.addChild()
     return
-  } else if (!nodeObj.parent?.parent && this.direction === 2) {
+  } else if (isMain && this.direction === 2) {
     const l = this.map.querySelector('.lhs')?.childElementCount || 0
     const r = this.map.querySelector('.rhs')?.childElementCount || 0
     if (!l || !r) {
@@ -76,7 +80,7 @@ export const insertSibling = function (this: MindElixir, type: 'before' | 'after
     }
   }
   const newNodeObj = node || this.generateNewObj()
-  if (!nodeObj.parent?.parent) {
+  if (isMain) {
     const direction = nodeEle.closest('.me-main')!.classList.contains(DirectionClass.LHS) ? LEFT : RIGHT
     newNodeObj.direction = direction
   }
@@ -106,13 +110,14 @@ export const insertSibling = function (this: MindElixir, type: 'before' | 'after
 export const insertParent = function (this: MindElixir, el?: Topic, node?: NodeObj) {
   const nodeEle = el || this.currentNode
   if (!nodeEle) return
-  rmSubline(nodeEle)
   const nodeObj = nodeEle.nodeObj
-  if (!nodeObj.parent) {
+  // the root has no parent to insert; a comment cannot be moved under another node
+  if (!nodeObj.parent || isComment(nodeObj)) {
     return
   }
+  rmSubline(nodeEle)
   const newNodeObj = node || this.generateNewObj()
-  if (!nodeObj.parent?.parent) {
+  if (!nodeObj.parent.parent && !isFreeChild(nodeObj)) {
     const direction = nodeEle.closest('.me-main')!.classList.contains(DirectionClass.LHS) ? LEFT : RIGHT
     newNodeObj.direction = direction
   }
@@ -184,12 +189,12 @@ export const copyNodes = function (this: MindElixir, tpcs: Topic[], to: Topic) {
 // Resolve a move up/down into a before/after move against the adjacent
 // sibling. A move at the first/last sibling is a no-op instead of wrapping.
 const getMoveTarget = function (mei: MindElixir, obj: NodeObj, delta: -1 | 1): { to: NodeObj; type: 'before' | 'after' } | undefined {
-  const siblings = obj.parent?.children as NodeObj[] | undefined
+  const siblings = siblingsOf(obj)
   if (siblings === undefined) return undefined
   // In SIDE layout root-level children are rendered into separate .lhs/.rhs
   // containers, so reordering must stay within the same-side siblings to keep
   // the data order consistent with the DOM order
-  const sameSideOnly = mei.direction === SIDE && !obj.parent?.parent
+  const sameSideOnly = mei.direction === SIDE && !obj.parent?.parent && siblings === obj.parent?.children
   const match = (sibling: NodeObj) => !sameSideOnly || sibling.direction === obj.direction
   let prev: NodeObj | undefined
   let hit = false
@@ -233,6 +238,11 @@ export const removeNodes = function (this: MindElixir, tpcs: Topic[]) {
   if (tpcs.length === 0) return
   for (const tpc of tpcs) {
     const nodeObj = tpc.nodeObj
+    if (nodeObj.parent && isComment(nodeObj)) {
+      removeNodeObj(nodeObj)
+      tpc.closest('.me-comment')!.remove()
+      continue
+    }
     const siblingLength = removeNodeObj(nodeObj)
     removeNodeDom(tpc, siblingLength)
   }
@@ -257,7 +267,11 @@ const moveNode = (from: Topic[], type: 'before' | 'after' | 'in', to: Topic, mei
   // lets callers detect the rejection.
   for (const f of from) {
     if (isDescendantOrSelf(f.nodeObj, toObj)) return false
+    // a comment belongs to its node and stays with it
+    if (isComment(f.nodeObj)) return false
   }
+  // a comment has no siblings to be placed among
+  if (type !== 'in' && isComment(toObj)) return false
 
   // Handle 'in' type: expand node if collapsed
   if (type === 'in' && toObj.expanded === false) {
@@ -307,7 +321,7 @@ const moveNode = (from: Topic[], type: 'before' | 'after' | 'in', to: Topic, mei
   // remove expander buttons and empty wrapper containers
   for (const item of c) {
     if (item.childElementCount === 0 && !item.classList.contains('me-main')) {
-      item.previousSibling.children[1]!.remove()
+      if (!item.classList.contains('me-free')) expanderOf(item.previousSibling)?.remove()
       item.remove()
     }
   }
@@ -349,4 +363,122 @@ export const setNodeTopic = function (this: MindElixir, el: Topic, topic: string
   el.text.textContent = topic
   el.nodeObj.topic = topic
   this.linkDiv()
+}
+
+/**
+ * Set the way a node's children grow. Turning back toward the parent is not
+ * possible; the way the node sits is the default and is not stored. The root
+ * follows the map's direction instead (`initLeft` / `initRight` / …).
+ */
+export const setGrow = function (this: MindElixir, el: Topic, grow: Grow) {
+  const node = el.nodeObj
+  const place = placeOf(el)
+  if (!node.parent || !place) return
+  if (grow === opposite[place.sit]) return
+  const value = grow === place.sit ? undefined : grow
+  if (node.grow === value) return
+  const origin = node.grow
+  if (value) node.grow = value
+  else delete node.grow
+  this.linkDiv()
+  this.bus.fire('operation', {
+    name: 'setGrow',
+    target: node,
+    origin,
+  })
+}
+
+/**
+ * Give a node a comment: a note above it, diagonally to the side. A node has
+ * at most one, and a comment has none of its own.
+ */
+export const addComment = function (this: MindElixir, el?: Topic, node?: NodeObj) {
+  const nodeEle = el || this.currentNode
+  if (!nodeEle) return
+  const obj = nodeEle.nodeObj
+  if (obj.comment || isComment(obj)) return
+  const comment = node || this.generateNewObj()
+  obj.comment = comment
+  fillParent(comment, obj)
+  renderExtras(this, nodeEle.parentElement, obj)
+  this.linkDiv()
+  this.bus.fire('operation', {
+    name: 'addComment',
+    target: comment,
+  })
+  const tpc = this.findEle(comment.id)
+  if (!node) this.editTopic(tpc)
+  this.selectNode(tpc, true)
+}
+
+const freeBoxFor = function (mei: MindElixir, host: HTMLElement) {
+  let box = freeBoxOf(host)
+  if (!box) {
+    box = createFreeBox(mei, [])
+    host.insertBefore(box, commentBoxOf(host) ?? null)
+  }
+  return box
+}
+
+/** Add a child of the second kind: it takes the side of the node that is free. */
+export const addFreeChild = function (this: MindElixir, el?: Topic, node?: NodeObj) {
+  const nodeEle = el || this.currentNode
+  if (!nodeEle) return
+  const obj = nodeEle.nodeObj
+  const child = node || this.generateNewObj()
+  if (obj.freeChildren) obj.freeChildren.push(child)
+  else obj.freeChildren = [child]
+  fillParent(child, obj)
+  freeBoxFor(this, nodeEle.parentElement).appendChild(this.createWrapper(child).grp)
+  this.linkDiv()
+  this.bus.fire('operation', {
+    name: 'addFreeChild',
+    target: child,
+  })
+  const tpc = this.findEle(child.id)
+  if (!node) this.editTopic(tpc)
+  this.selectNode(tpc, true)
+}
+
+/**
+ * Turn a child into the other kind: an ordinary child becomes the last child
+ * of the second kind of its parent, and back.
+ */
+export const switchChildKind = function (this: MindElixir, el: Topic) {
+  const obj = el.nodeObj
+  const parent = obj.parent
+  if (!parent || isComment(obj)) return
+  const toFree = !isFreeChild(obj)
+  let parentTpc = this.findEle(parent.id)
+  if (!toFree && parent.expanded === false) {
+    // the ordinary children must be shown to take one more
+    this.expandNode(parentTpc, true, { silent: true })
+    parentTpc = this.findEle(parent.id)
+  }
+  const tpc = this.findEle(obj.id)
+  const wrapper = tpc.parentElement.parentElement
+  const from = wrapper.parentElement as HTMLElement
+  rmSubline(tpc)
+
+  removeNodeObj(obj)
+  if (toFree) {
+    if (parent.freeChildren) parent.freeChildren.push(obj)
+    else parent.freeChildren = [obj]
+    if (parent.parent === undefined) delete obj.direction
+    freeBoxFor(this, parentTpc.parentElement).appendChild(wrapper)
+  } else {
+    if (parent.children) parent.children.push(obj)
+    else parent.children = [obj]
+    addChildDom(this, parentTpc, wrapper)
+  }
+  fillParent(this.nodeData)
+  if (from.childElementCount === 0 && !from.classList.contains('me-main')) {
+    if (from.classList.contains('me-children')) expanderOf(from.previousElementSibling!)?.remove()
+    from.remove()
+  }
+  this.linkDiv()
+  this.bus.fire('operation', {
+    name: 'switchChildKind',
+    target: obj,
+  })
 }

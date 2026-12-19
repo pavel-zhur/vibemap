@@ -9,7 +9,11 @@ type OperationBase<Name extends string, Target> = {
 }
 
 export type NodeOperation =
-  | OperationBase<'addChild' | 'insertParent' | 'beginEdit', NodeObj>
+  | OperationBase<'addChild' | 'insertParent' | 'beginEdit' | 'addComment' | 'addFreeChild' | 'switchChildKind', NodeObj>
+  | (OperationBase<'setGrow', NodeObj> & {
+      /** The node's `grow` before. */
+      origin: NodeObj['grow']
+    })
   | (OperationBase<'insertSibling', NodeObj> & {
       position: 'before' | 'after'
     })

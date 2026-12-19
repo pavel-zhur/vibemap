@@ -1,12 +1,18 @@
 import type MindElixir from './index'
 import { createPath, createLinkSvg } from './utils/svg'
 import { getOffsetLT } from './utils/index'
+import { UNDERLINE, commentLine, freeLine } from './utils/generateBranch'
+import { classOfGrow, commentWrapperOf, expanderOf, freeBoxOf, syncLayout } from './utils/grow'
+import { reserveOutlineSpace } from './summary'
 import { directionOf } from './utils/dom'
-import type { Wrapper, Topic } from './types/dom'
-import type { DirectionClass } from './types/index'
+import type { Wrapper, Topic, Expander } from './types/dom'
+import type { Grow } from './types/index'
+
+/** How a `<path>` is stroked: an ordinary line, the line to a comment, the line to a child of the second kind. */
+type Stroke = 'line' | 'comment' | 'free'
 
 /** One `<path>`. `d` may hold several `M …` subpaths when they share a stroke. */
-type SubPath = { d: string; color: string }
+type SubPath = { d: string; color: string; stroke: Stroke }
 
 /**
  * Fold a sublink into `out`, merging it into the previous `<path>` when both
@@ -16,14 +22,17 @@ type SubPath = { d: string; color: string }
  * the geometry reads combined. Subpaths render identically because `main`/`sub`
  * always return absolute commands starting with `M`.
  */
-const pushSubPath = (out: SubPath[], d: string, color: string) => {
+const pushSubPath = (out: SubPath[], d: string, color: string, stroke: Stroke = 'line') => {
   const last = out[out.length - 1]
-  if (last && last.color === color) {
+  if (last && last.color === color && last.stroke === stroke) {
     last.d += ' ' + d
   } else {
-    out.push({ d, color })
+    out.push({ d, color, stroke })
   }
 }
+
+/** An expander and where its top-left corner goes, inside its `.me-parent`. */
+type ExpanderPlace = { el: Expander; left: number; top: number }
 
 type MainBranch = {
   el: Wrapper
@@ -37,11 +46,31 @@ type MainBranch = {
   subPaths: SubPath[] | null
 }
 
+type Box = { T: number; L: number; W: number; H: number }
+
+const boxOf = (ref: HTMLElement, tpc: HTMLElement): Box => {
+  const { offsetLeft, offsetTop } = getOffsetLT(ref, tpc)
+  return { L: offsetLeft, T: offsetTop, W: tpc.offsetWidth, H: tpc.offsetHeight }
+}
+
+const drawPaths = (svg: SVGElement, paths: SubPath[]) => {
+  const frag = document.createDocumentFragment()
+  for (const subPath of paths) {
+    const path = createPath(subPath.d, subPath.color, subPath.stroke === 'line' ? '2' : '1.5')
+    if (subPath.stroke === 'comment') path.setAttribute('stroke-dasharray', '1 4')
+    if (subPath.stroke === 'free') path.setAttribute('stroke-dasharray', '6 4')
+    if (subPath.stroke !== 'line') path.setAttribute('stroke-linecap', 'round')
+    frag.appendChild(path)
+  }
+  svg.appendChild(frag)
+}
+
 /**
  * Link nodes with svg,
  * only link specific node if `mainNode` is present
  *
  * procedure:
+ * 0. bring the per-node directions on the wrappers up to date with the data
  * 1. generate main link
  * 2. generate links inside main node, if `mainNode` is presented, only generate the link of the specific main node
  * 3. generate custom link
@@ -50,12 +79,23 @@ type MainBranch = {
  */
 const linkDiv = function (this: MindElixir, mainNode?: Wrapper) {
   console.time('linkDiv')
+  // callers pass the offset parent of what changed; inside a comment or among
+  // children of the second kind that is a `.me-parent`, so go up to its branch
+  // (none for the root's own: then everything is redrawn)
+  if (mainNode) mainNode = (mainNode.closest('.me-main > .me-wrapper') as Wrapper | null) ?? undefined
+
+  // Writes only: directions and the room outlines need. Everything measured
+  // below sees them.
+  syncLayout(this)
+  reserveOutlineSpace(this)
 
   const root = this.map.querySelector('.me-root') as HTMLElement
-  const pT = root.offsetTop
-  const pL = root.offsetLeft
-  const pW = root.offsetWidth
-  const pH = root.offsetHeight
+  const rootTpc = root.firstElementChild as Topic
+  const rootBox = boxOf(this.nodes, rootTpc)
+  const pT = rootBox.T
+  const pL = rootBox.L
+  const pW = rootBox.W
+  const pH = rootBox.H
   // Loop invariants: they used to be read inside the loop, costing one forced
   // layout per main node for a value that cannot change while we draw.
   const containerHeight = this.nodes.offsetHeight
@@ -63,12 +103,18 @@ const linkDiv = function (this: MindElixir, mainNode?: Wrapper) {
 
   const mainNodeList = this.map.querySelectorAll('.me-main > .me-wrapper')
   this.lines.innerHTML = ''
+  // a row of main nodes (down / up map): their lines run along it halfway
+  // between the root and the row — the wrappers' near edges line up, the topics
+  // need not (a comment above one pushes it down)
+  let bus: number | undefined
+  const row = this.map.querySelector<HTMLElement>('.me-main.down, .me-main.up')
+  if (row && mainNodeList.length) {
+    const first = mainNodeList[0] as HTMLElement
+    const { offsetTop } = getOffsetLT(this.nodes, first)
+    bus = row.classList.contains('down') ? (pT + pH + offsetTop) / 2 : (pT + offsetTop + first.offsetHeight) / 2
+  }
 
   // ---- Phase 0: swap in fresh sublink containers ----
-  // A childless wrapper has no `me-children`, so the empty `<svg>` that lands at
-  // index 1 is what the walk in phase 1 reads as "no children". Attaching them
-  // up front (instead of interleaved with the measurements) preserves that
-  // invariant while keeping every path append out of the read path.
   const subSvgs: (SVGSVGElement | null)[] = []
   for (let i = 0; i < mainNodeList.length; i++) {
     const el = mainNodeList[i] as Wrapper
@@ -85,19 +131,14 @@ const linkDiv = function (this: MindElixir, mainNode?: Wrapper) {
   }
 
   // ---- Phase 1: measure ----
-  // Every geometry read happens here, before any path is written. Interleaving
-  // them (the previous shape of this loop) invalidated the layout on each
-  // `style.borderColor` / `appendChild`, so the next read forced a synchronous
-  // reflow — one per node, i.e. 5,461 reflows on a 5,461 node map.
-  // Deferring the writes is safe because `.lines` and `.subLines` are
-  // `position: absolute`: attaching or filling them never reflows the node
-  // tree, so these measurements are identical to the interleaved ones.
+  // Every geometry read happens here, before any path is written.
   const branches: MainBranch[] = []
+  const expanders: ExpanderPlace[] = []
   const palette = this.theme.palette
 
   for (let i = 0; i < mainNodeList.length; i++) {
     const el = mainNodeList[i] as Wrapper
-    const tpc = el.querySelector<Topic>('.me-tpc') as Topic
+    const tpc = el.firstChild.firstChild
     const { offsetLeft: cL, offsetTop: cT } = getOffsetLT(this.nodes, tpc)
     const cW = tpc.offsetWidth
     const cH = tpc.offsetHeight
@@ -116,34 +157,39 @@ const linkDiv = function (this: MindElixir, mainNode?: Wrapper) {
       direction,
       containerHeight,
       containerWidth,
+      bus,
     })
 
     // generate link inside main node
     let subPaths: SubPath[] | null = null
     if (subSvgs[i]) {
       subPaths = []
-      collectSubPaths(this, subPaths, branchColor, el, direction, true)
+      collectSubPaths(this, subPaths, expanders, branchColor, el, el, true)
     }
 
     branches.push({ el, tpc, svg: subSvgs[i], d, branchColor, subPaths })
   }
 
+  // the root's comment and children of the second kind are drawn in the root's layer
+  const rootPaths: SubPath[] = []
+  collectExtras(this, rootPaths, expanders, this.theme.cssVar['--color'], this.nodes, root, root, rootBox, true)
+
   // ---- Phase 2: draw ----
   // No layout reads from here on, so nothing can force another reflow.
+  for (const { el, left, top } of expanders) {
+    el.style.left = left + 'px'
+    el.style.top = top + 'px'
+  }
   const mainFrag = document.createDocumentFragment()
   for (const branch of branches) {
     branch.tpc.style.borderColor = branch.branchColor
     mainFrag.appendChild(createPath(branch.d, branch.branchColor, '3'))
 
     if (!branch.svg || !branch.subPaths) continue
-
-    const subFrag = document.createDocumentFragment()
-    for (const subPath of branch.subPaths) {
-      subFrag.appendChild(createPath(subPath.d, subPath.color, '2'))
-    }
-    branch.svg.appendChild(subFrag)
+    drawPaths(branch.svg, branch.subPaths)
   }
   this.lines.appendChild(mainFrag)
+  drawPaths(this.lines, rootPaths)
 
   this.labelContainer.innerHTML = ''
   this.renderArrow()
@@ -152,47 +198,112 @@ const linkDiv = function (this: MindElixir, mainNode?: Wrapper) {
   this.bus.fire('linkDiv')
 }
 
+/** Where an expander goes: just outside the edge the children leave from. */
+const placeExpander = (el: Expander, tpc: Topic, grow: Grow, boxed: boolean): ExpanderPlace => {
+  const L = tpc.offsetLeft
+  const T = tpc.offsetTop
+  const W = tpc.offsetWidth
+  const H = tpc.offsetHeight
+  const lineY = boxed ? T + H / 2 : T + H + UNDERLINE
+  const out = boxed ? 1 : 13 // a box's expander sits on its border, an underlined node's past its end
+  let x: number
+  let y: number
+  if (grow === 'right') {
+    x = L + W + out
+    y = lineY
+  } else if (grow === 'left') {
+    x = L - out
+    y = lineY
+  } else if (grow === 'down') {
+    x = L + W / 2
+    y = boxed ? T + H : T + H + UNDERLINE
+  } else {
+    x = L + W / 2
+    y = T
+  }
+  return { el, left: x - 9, top: y - 9 }
+}
+
+/** The lines from a node (`host` is its `.me-parent` or the `.me-root`) to its comment and its children of the second kind. */
+const collectExtras = function (
+  mei: MindElixir,
+  out: SubPath[],
+  expanders: ExpanderPlace[],
+  color: string,
+  ref: HTMLElement,
+  wrapper: HTMLElement,
+  host: HTMLElement,
+  p: Box,
+  boxed: boolean
+) {
+  const comment = commentWrapperOf(host)
+  if (comment) {
+    const side = wrapper.dataset.callout === 'left' ? 'left' : 'right'
+    pushSubPath(out, commentLine(p, boxOf(ref, comment.firstChild.firstChild), side), color, 'comment')
+    collectSubPaths(mei, out, expanders, color, ref, comment, true)
+  }
+  const freeBox = freeBoxOf(host)
+  if (freeBox) {
+    const side = (wrapper.dataset.free || 'down') as Grow
+    for (let i = 0; i < freeBox.children.length; i++) {
+      const child = freeBox.children[i] as Wrapper
+      const childTpc = child.firstChild.firstChild
+      const bc = childTpc.nodeObj.branchColor || color
+      pushSubPath(out, freeLine(p, boxOf(ref, childTpc), side, boxed), bc, 'free')
+      collectSubPaths(mei, out, expanders, bc, ref, child, true)
+    }
+  }
+}
+
 /**
- * Collect the sublink paths of a subtree into `out` (measure only, no writes).
+ * Collect the lines of a subtree into `out` (measure only, no writes): from the
+ * node to its comment, to its children of the second kind, and to each of its
+ * children, each line leaving the side the node's children grow to.
+ *
+ * @param ref the layer the lines are drawn in (the main wrapper, or the map for the root's extras)
+ * @param boxed the node is drawn as a box (see `SubLineParams.boxed`)
  */
 const collectSubPaths = function (
   mei: MindElixir,
   out: SubPath[],
+  expanders: ExpanderPlace[],
   branchColor: string,
+  ref: HTMLElement,
   wrapper: Wrapper,
-  direction: DirectionClass,
-  isFirst?: boolean
+  boxed: boolean
 ) {
   const parent = wrapper.firstChild
-  const children = wrapper.children[1].children
-  if (children.length === 0) return
+  const tpc = parent.firstChild
+  const p = boxOf(ref, tpc)
+  const grow = (wrapper.dataset.grow || 'right') as Grow
 
-  const pT = parent.offsetTop
-  const pL = parent.offsetLeft
-  const pW = parent.offsetWidth
-  const pH = parent.offsetHeight
+  collectExtras(mei, out, expanders, branchColor, ref, wrapper, parent, p, boxed)
+
+  const expander = expanderOf(parent)
+  if (!expander) return
+  expanders.push(placeExpander(expander, tpc, grow, boxed))
+  // `expanded` is set in the layout phase
+  if (!expander.expanded) return
+  const childrenEl = wrapper.children[1]
+  if (!childrenEl?.classList.contains('me-children')) return
+  const direction = classOfGrow[grow]
+  // children in a row are boxes; children in a column are underlined
+  const childBoxed = grow === 'down' || grow === 'up'
+  // a row's lines run along it in the gap before it, half the gap away from it
+  let bus: number | undefined
+  if (childBoxed) {
+    const gap = parseFloat(mei.container.style.getPropertyValue('--node-gap-x')) / 2
+    const { offsetTop } = getOffsetLT(ref, childrenEl as HTMLElement)
+    bus = grow === 'down' ? offsetTop - gap : offsetTop + (childrenEl as HTMLElement).offsetHeight + gap
+  }
+  const children = childrenEl.children
   for (let i = 0; i < children.length; i++) {
-    const child = children[i]
-    const childP = child.firstChild
-    const cT = childP.offsetTop
-    const cL = childP.offsetLeft
-    const cW = childP.offsetWidth
-    const cH = childP.offsetHeight
-
-    const bc = childP.firstChild.nodeObj.branchColor || branchColor
-    pushSubPath(out, mei.generateSubBranch({ pT, pL, pW, pH, cT, cL, cW, cH, direction, isFirst }), bc)
-
-    const expander = childP.children[1]
-
-    if (expander) {
-      // this property is added in the layout phase
-      if (!expander.expanded) continue
-    } else {
-      // expander not exist
-      continue
-    }
-
-    collectSubPaths(mei, out, bc, child, direction)
+    const child = children[i] as Wrapper
+    const childTpc = child.firstChild.firstChild
+    const c = boxOf(ref, childTpc)
+    const bc = childTpc.nodeObj.branchColor || branchColor
+    pushSubPath(out, mei.generateSubBranch({ pT: p.T, pL: p.L, pW: p.W, pH: p.H, cT: c.T, cL: c.L, cW: c.W, cH: c.H, direction, boxed, bus }), bc)
+    collectSubPaths(mei, out, expanders, bc, ref, child, childBoxed)
   }
 }
 

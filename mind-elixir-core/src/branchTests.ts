@@ -1,5 +1,5 @@
 import type MindElixir from './index'
-import type { MainLineParams, SubLineParams } from './utils/generateBranch'
+import { UNDERLINE, type MainLineParams, type SubLineParams } from './utils/generateBranch'
 import { DirectionClass } from './types/index'
 
 // 1. Markmap-style (一直保持下划线)
@@ -25,21 +25,22 @@ export function markmapMain({ pT, pL, pW, pH, cT, cL, cW, cH, direction }: MainL
   return `M ${x1} ${y1} C ${ctrlX} ${y1} ${ctrlX} ${y2} ${x2} ${y2} H ${end}`
 }
 
-export function markmapSub(this: MindElixir, { pT, pL, pW, pH, cT, cL, cW, cH, direction, isFirst }: SubLineParams) {
-  const y1 = pT + pH // 父节点从底部下划线末端出发
-  const y2 = cT + cH // 连接到子节点底部下划线
+// Boxes are the topics themselves; an underline runs UNDERLINE below the topic
+// and 15px beyond each end of it.
+export function markmapSub(this: MindElixir, { pT, pL, pW, pH, cT, cL, cW, cH, direction }: SubLineParams) {
+  const y1 = pT + pH + UNDERLINE // 父节点从底部下划线末端出发
+  const y2 = cT + cH + UNDERLINE // 连接到子节点底部下划线
 
-  // isFirst: 父节点是一级节点，其 me-parent 无 padding，起点需外移到下划线末端
   let x1, x2, end, ctrlX
   if (direction === DirectionClass.LHS) {
-    x1 = isFirst ? pL - 15 : pL + 15
-    x2 = cL + cW - 15
-    end = cL + 15
+    x1 = pL - 15
+    x2 = cL + cW + 15
+    end = cL - 15
     ctrlX = x1 - (x1 - x2) / 2
   } else {
-    x1 = isFirst ? pL + pW + 15 : pL + pW - 15
-    x2 = cL + 15
-    end = cL + cW - 15
+    x1 = pL + pW + 15
+    x2 = cL - 15
+    end = cL + cW + 15
     ctrlX = x1 + (x2 - x1) / 2
   }
   return `M ${x1} ${y1} C ${ctrlX} ${y1} ${ctrlX} ${y2} ${x2} ${y2} H ${end}`
@@ -66,11 +67,11 @@ export function straightSub(this: MindElixir, { pT, pL, pW, pH, cT, cL, cW, cH, 
   const y2 = cT + cH / 2
   let x1, x2
   if (direction === DirectionClass.LHS) {
-    x1 = pL + 15
-    x2 = cL + cW - 15
+    x1 = pL
+    x2 = cL + cW
   } else {
-    x1 = pL + pW - 15
-    x2 = cL + 15
+    x1 = pL + pW
+    x2 = cL
   }
   const midX = x1 + (x2 - x1) / 2
   return `M ${x1} ${y1} H ${midX} V ${y2} H ${x2}`
@@ -95,17 +96,17 @@ export function straightUnderlineMain({ pT, pL, pW, pH, cT, cL, cW, cH, directio
 }
 
 export function straightUnderlineSub(this: MindElixir, { pT, pL, pW, pH, cT, cL, cW, cH, direction }: SubLineParams) {
-  const y1 = pT + pH
-  const y2 = cT + cH
+  const y1 = pT + pH + UNDERLINE
+  const y2 = cT + cH + UNDERLINE
   let x1, x2, end
   if (direction === DirectionClass.LHS) {
-    x1 = pL + 15
-    x2 = cL + cW - 15
-    end = cL + 15
+    x1 = pL
+    x2 = cL + cW
+    end = cL
   } else {
-    x1 = pL + pW - 15
-    x2 = cL + 15
-    end = cL + cW - 15
+    x1 = pL + pW
+    x2 = cL
+    end = cL + cW
   }
   const midX = x1 + (x2 - x1) / 2
   return `M ${x1} ${y1} H ${midX} V ${y2} H ${x2} H ${end}`

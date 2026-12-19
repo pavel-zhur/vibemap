@@ -1,10 +1,11 @@
 import type MindElixir from '../index'
-import { DOWN, LEFT, RIGHT, SIDE } from '../const'
+import { DOWN, LEFT, RIGHT, SIDE, UP } from '../const'
 import type { Children, Expander, Parent, Topic, Wrapper } from '../types/dom'
 import type { NodeObj } from '../types/index'
 import { createExpander, shapeTpc } from './dom'
 import { removeNodeDom } from './domManipulation'
-import { deepClone } from './index'
+import { deepClone, fillParent } from './index'
+import { expanderOf } from './grow'
 
 /**
  * Structural diffing for `nodeData` trees.
@@ -166,6 +167,13 @@ export const sameValue = (a: unknown, b: unknown): boolean => {
   }
 }
 
+/** Structural equality of node subtrees, ignoring the `parent` back-pointers. */
+const sameTree = (a: unknown, b: unknown): boolean => {
+  if (a === b) return true
+  if (a === undefined || b === undefined) return false
+  return JSON.stringify(deepClone(a)) === JSON.stringify(deepClone(b))
+}
+
 /**
  * Clone a patch **preserving `undefined` values**. `deepClone` is a JSON round
  * trip, so it would silently drop `expanded: undefined` and with it the only
@@ -217,6 +225,16 @@ export function diffTree(current: NodeObj, target: NodeObj, options?: DiffOption
     const c = cur.get(id)
     if (!c || c.node.direction === t.node.direction) continue
     if (c.parentId === current.id || t.parentId === current.id) return [{ type: 'resync' }]
+  }
+
+  // A node's direction, comment and children of the second kind change where
+  // whole subtrees are rendered (and the latter two are subtrees this diff does
+  // not walk), so any difference there goes through `refresh`.
+  for (const [id, t] of tgt) {
+    const c = cur.get(id)
+    if (!c) continue
+    if (c.node.grow !== t.node.grow || !sameTree(c.node.comment, t.node.comment) || !sameTree(c.node.freeChildren, t.node.freeChildren))
+      return [{ type: 'resync' }]
   }
 
   // `layout()` renders a main node by writing its side, so a tree whose main
@@ -496,19 +514,16 @@ const isRendered = (node: NodeObj): boolean => {
 }
 
 /** Assign `parent` pointers over a subtree (what `fillParent` recurses over). */
-const fillParents = (node: NodeObj, parent: NodeObj | undefined) => {
-  node.parent = parent
-  for (const child of node.children ?? []) fillParents(child, node)
-}
+const fillParents = (node: NodeObj, parent: NodeObj | undefined) => fillParent(node, parent)
 
 /** The container holding the children of a main node, by layout + direction. */
 const mainContainerOf = function (mei: MindElixir, node: NodeObj): Element | null {
   if (mei.direction === SIDE) {
     return mei.container.querySelector(node.direction === LEFT ? '.lhs' : '.rhs')
   }
-  if (mei.direction === DOWN) {
-    // `me-nodes` carries the `down` class too, so qualify with `.me-main`
-    return mei.container.querySelector('.me-main.down')
+  if (mei.direction === DOWN || mei.direction === UP) {
+    // `me-nodes` carries the `down` / `up` class too, so qualify with `.me-main`
+    return mei.container.querySelector(mei.direction === DOWN ? '.me-main.down' : '.me-main.up')
   }
   return mei.container.querySelector(mei.direction === LEFT ? '.me-main.lhs' : '.me-main.rhs')
 }
@@ -517,9 +532,9 @@ const mainContainerOf = function (mei: MindElixir, node: NodeObj): Element | nul
 const ensureChildren = function (mei: MindElixir, parentTpc: Topic, parentNode: NodeObj): Children | null {
   const top = parentTpc.parentElement as Parent | null
   if (!top) return null
-  if (!top.children[1]) {
+  if (!expanderOf(top)) {
     const children = mei.createChildren([])
-    top.appendChild(createExpander(parentNode.expanded))
+    parentTpc.insertAdjacentElement('afterend', createExpander(parentNode.expanded))
     top.insertAdjacentElement('afterend', children)
     return children
   }
@@ -569,7 +584,7 @@ const placeWrapper = (container: Element, wrapper: Wrapper, ref: Node | null) =>
  */
 const setExpandedDom = function (mei: MindElixir, tpc: Topic, node: NodeObj, expanded: boolean, dom: Map<string, Topic>) {
   const parent = tpc.parentNode as Parent
-  const expander = parent.children[1] as Expander | undefined
+  const expander = expanderOf(parent)
   if (expander) {
     expander.expanded = expanded
     expander.className = 'me-epd' + (expanded ? ' minus' : '')
@@ -599,8 +614,8 @@ const pruneEmptyParent = (tpc: Topic, dom: Map<string, Topic>) => {
   const children = wrapper?.children[1] as Children | undefined
   if (!children?.classList.contains('me-children')) return
   for (const el of children.querySelectorAll<Topic>('.me-tpc')) dom.delete(el.nodeObj.id)
-  const expander = (children.previousElementSibling as Parent | null)?.children[1] as Expander | undefined
-  expander?.remove()
+  const parentEl = children.previousElementSibling as Parent | null
+  if (parentEl) expanderOf(parentEl)?.remove()
   children.remove()
 }
 

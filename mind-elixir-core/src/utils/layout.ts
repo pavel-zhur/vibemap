@@ -1,8 +1,9 @@
 import type MindElixir from '../index'
-import { LEFT, RIGHT, SIDE, DOWN } from '../const'
+import { LEFT, RIGHT, SIDE, DOWN, UP } from '../const'
 import type { Children } from '../types/dom'
 import { DirectionClass, type NodeObj } from '../types/index'
 import { createMain, shapeTpc } from './dom'
+import { appendExtras } from './grow'
 
 // Set main nodes' direction and invoke layoutChildren()
 export const layout = function (this: MindElixir) {
@@ -10,6 +11,7 @@ export const layout = function (this: MindElixir) {
   this.nodes.innerHTML = ''
   // toggle the top-down layout class on the container
   this.nodes.classList.toggle('down', this.direction === DOWN)
+  this.nodes.classList.toggle('up', this.direction === UP)
 
   const tpc = this.createTopic(this.nodeData)
   shapeTpc.call(this, tpc, this.nodeData) // shape root tpc
@@ -17,6 +19,7 @@ export const layout = function (this: MindElixir) {
   const root = document.createElement('div') // root node container
   root.className = 'me-root'
   root.appendChild(tpc)
+  appendExtras(this, root, this.nodeData)
 
   const mainNodes = this.nodeData.children || []
   if (this.direction === SIDE) {
@@ -44,15 +47,15 @@ export const layout = function (this: MindElixir) {
 }
 
 const layoutMainNode = function (mei: MindElixir, data: NodeObj[], root: HTMLElement) {
-  // Top-down layout: root on top, all main nodes in a single container below
-  if (mei.direction === DOWN) {
-    const downPart = createMain(DirectionClass.DOWN)
+  // Top-down / bottom-up layout: all main nodes in a single container below / above the root
+  if (mei.direction === DOWN || mei.direction === UP) {
+    const part = createMain(mei.direction === DOWN ? DirectionClass.DOWN : DirectionClass.UP)
     for (let i = 0; i < data.length; i++) {
       const { grp: w } = mei.createWrapper(data[i])
-      downPart.appendChild(w)
+      part.appendChild(w)
     }
-    mei.nodes.appendChild(root)
-    mei.nodes.appendChild(downPart)
+    if (mei.direction === DOWN) mei.nodes.append(root, part)
+    else mei.nodes.append(part, root)
 
     mei.nodes.appendChild(mei.lines)
     mei.nodes.appendChild(mei.labelContainer)

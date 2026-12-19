@@ -2,6 +2,7 @@ import type MindElixir from '../index'
 import type { NodeObj } from '../types/index'
 import type { HistoryDirection, HistoryEntry } from '../utils/historyStack'
 import { HistoryStack } from '../utils/historyStack'
+import { subnodesOf } from '../utils/index'
 import type { Operation } from '../utils/pubsub'
 
 type RestoreMeta = {
@@ -85,7 +86,7 @@ export default function (mei: MindElixir) {
   /** Depth-first lookup inside a snapshot (the entries are plain clones). */
   const findById = (node: NodeObj, id: string): NodeObj | null => {
     if (node.id === id) return node
-    for (const child of node.children ?? []) {
+    for (const child of subnodesOf(node)) {
       const hit = findById(child, id)
       if (hit) return hit
     }

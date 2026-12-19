@@ -1,6 +1,6 @@
 import './index.css'
 import './markdown.css'
-import { LEFT, RIGHT, SIDE, DOWN, DARK_THEME, THEME } from './const'
+import { LEFT, RIGHT, SIDE, DOWN, UP, DARK_THEME, THEME } from './const'
 import { generateUUID } from './utils/index'
 import initMouseEvent from './mouse'
 import { createBus } from './utils/pubsub'
@@ -18,6 +18,7 @@ import type {
   KeypressOptions,
   Before,
   ExpandNodeOptions,
+  Grow,
 } from './types/index'
 import type { Topic, ArrowSvg, SummarySvg, Wrapper, Parent, Children } from './types/dom'
 import type { Arrow, ArrowOptions } from './arrow'
@@ -52,6 +53,7 @@ class MindElixir<M = any> {
   static readonly RIGHT = RIGHT
   static readonly SIDE = SIDE
   static readonly DOWN = DOWN
+  static readonly UP = UP
 
   static readonly THEME = THEME
   static readonly DARK_THEME = DARK_THEME
@@ -108,7 +110,7 @@ class MindElixir<M = any> {
   declare currentSummary: SummarySvg | null
   declare currentArrow: ArrowSvg | null
   declare scaleVal: number
-  declare tempDirection: 0 | 1 | 2 | 3 | null
+  declare tempDirection: 0 | 1 | 2 | 3 | 4 | null
   declare meta?: Record<string, any>
 
   // DOM infrastructure
@@ -118,6 +120,8 @@ class MindElixir<M = any> {
   declare nodes: HTMLElement
   declare lines: SVGElement
   declare summarySvg: SVGElement
+  /** Outlines: under the nodes and the lines. */
+  declare outlineSvg: SVGElement
   declare linkController: SVGElement
   declare labelContainer: HTMLElement // Container for SVG labels
   declare P2: HTMLElement
@@ -178,7 +182,7 @@ class MindElixir<M = any> {
 
   // #region GENERATED members — do not edit by hand; run `npm run gen:members`.
   // Resolved constructor options (defaults are applied in the constructor).
-  declare direction: 0 | 1 | 2 | 3
+  declare direction: 0 | 1 | 2 | 3 | 4
   declare rtl: boolean
   declare editable: boolean
   declare contextMenu: boolean | ContextMenuOption
@@ -205,6 +209,7 @@ class MindElixir<M = any> {
   declare init: (data: MindElixirData<M>) => Promise<Error | undefined>
   declare destroy: () => void
   declare enableMobileMultiSelect: (enable: boolean) => void
+  declare reserveOutlineSpace: (mei: MindElixir<M>) => void
   declare createSummary: (options?: SummaryOptions) => void
   declare createSummaryFrom: (summary: Omit<Summary, 'id'>) => void
   declare removeSummary: (id: string) => void
@@ -235,6 +240,10 @@ class MindElixir<M = any> {
   declare moveNodesAfter: (from: Topic<M>[], to: Topic<M>) => Promise<boolean | undefined>
   declare beginEdit: (el?: Topic<M> | undefined) => Promise<void | undefined>
   declare setNodeTopic: (el: Topic<M>, topic: string) => Promise<void | undefined>
+  declare setGrow: (el: Topic<M>, grow: Grow) => Promise<void | undefined>
+  declare addComment: (el?: Topic<M> | undefined, node?: NodeObj<M> | undefined) => Promise<void | undefined>
+  declare addFreeChild: (el?: Topic<M> | undefined, node?: NodeObj<M> | undefined) => Promise<void | undefined>
+  declare switchChildKind: (el: Topic<M>) => Promise<void | undefined>
   declare scrollIntoView: (el: HTMLElement, forceCenter?: boolean) => void
   declare selectNode: (tpc: Topic<M>, isNewNode?: boolean, e?: MouseEvent) => void
   declare selectNodes: (tpcs: Topic<M>[]) => void
@@ -256,6 +265,7 @@ class MindElixir<M = any> {
   declare initRight: () => void
   declare initSide: () => void
   declare initDown: () => void
+  declare initUp: () => void
   declare expandNode: (el: Topic<M>, isExpand?: boolean, options?: ExpandNodeOptions) => void
   declare expandNodeAll: (el: Topic<M>, isExpand?: boolean, options?: ExpandNodeOptions) => void
   declare refresh: (data?: MindElixirData<M>) => void
@@ -263,7 +273,7 @@ class MindElixir<M = any> {
   declare generateNewObj: () => NodeObjExport<M>
   declare layout: () => void
   declare linkDiv: (mainNode?: Wrapper) => void
-  declare editTopic: (el: Topic<M>) => void
+  declare editTopic: (el: Topic<M>, options?: { text?: string }) => void
   declare createWrapper: (nodeObj: NodeObj<M>, omitChildren?: boolean) => { grp: Wrapper; top: Parent; tpc: Topic<M> }
   declare createParent: (nodeObj: NodeObj<M>) => { p: Parent; tpc: Topic<M> }
   declare createChildren: (wrappers: Wrapper[]) => Children
@@ -371,6 +381,7 @@ class MindElixir<M = any> {
 
     this.lines = createLinkSvg('lines') // main link container
     this.summarySvg = createLinkSvg('summary') // summary container
+    this.outlineSvg = createLinkSvg('summary outlines') // outline container
 
     this.linkController = createLinkSvg('linkcontroller') // bezier controller container
     this.P2 = document.createElement('div') // bezier P2
@@ -420,7 +431,7 @@ type _MethodsInSync = _Extends<Pick<MindElixir, keyof MindElixirMethods>, MindEl
 type _OptionsInSync<M> = _Extends<Pick<MindElixir<M>, keyof ResolvedOptions<M>>, ResolvedOptions<M>>
 
 export default MindElixir
-export { LEFT, RIGHT, SIDE, DOWN, THEME, DARK_THEME } // bypass ssr error
+export { LEFT, RIGHT, SIDE, DOWN, UP, THEME, DARK_THEME } // bypass ssr error
 export { generateUUID }
 export { Outliner } from './outliner'
 export { HistoryStack } from './utils/historyStack'

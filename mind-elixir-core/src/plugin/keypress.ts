@@ -2,9 +2,9 @@ import type MindElixir from '../index'
 import { stringifyData } from '../interact'
 import type { Topic } from '../types/dom'
 import type { KeypressOptions, NodeObj } from '../types/index'
-import { DirectionClass } from '../types/index'
+import type { Grow } from '../types/index'
 import { setExpand, unionTopics } from '../utils'
-import { directionOf } from '../utils/dom'
+import { commentWrapperOf, freeBoxOf, isComment, isFreeChild, opposite, placeOf } from '../utils/grow'
 
 const COPY_MAGIC = 'MIND-ELIXIR-WAIT-COPY'
 const WHEEL_ZOOM_LINE_HEIGHT = 40
@@ -46,44 +46,50 @@ const currentAnchor = (mei: MindElixir): Topic | null => {
   return nodes && nodes.length > 0 ? nodes[nodes.length - 1] : null
 }
 
-const selectRootSide = (mei: MindElixir, direction: DirectionClass) => {
-  const tpcs = mei.map.querySelectorAll(`.${direction}>.me-wrapper>.me-parent>.me-tpc`)
-  if (tpcs.length === 0) return
-  mei.selectNode(tpcs[Math.ceil(tpcs.length / 2) - 1] as Topic)
-}
-const selectRoot = (mei: MindElixir) => {
-  mei.selectNode(mei.map.querySelector('.me-root>.me-tpc') as Topic)
-}
-const selectParent = function (mei: MindElixir, currentNode: Topic) {
-  const parent = currentNode.parentElement.parentElement.parentElement.previousSibling
-  if (parent) {
-    const target = parent.firstChild
-    mei.selectNode(target)
-  }
-}
-const selectFirstChild = function (mei: MindElixir, currentNode: Topic) {
-  const children = currentNode.parentElement.nextSibling
-  if (children && children.firstChild) {
-    const target = children.firstChild.firstChild.firstChild
-    mei.selectNode(target)
-  }
-}
-const handleLeftRight = function (mei: MindElixir, direction: DirectionClass) {
+const middleOf = (tpcs: Topic[]) => tpcs[Math.ceil(tpcs.length / 2) - 1]
+const tpcsIn = (container: Element | null | undefined) =>
+  container ? Array.from(container.children).map(w => (w.firstElementChild as HTMLElement).firstElementChild as Topic) : []
+
+/**
+ * Arrow keys walk the map the way it is drawn: toward the parent, into the
+ * children, into the children of the second kind, along the siblings, up to
+ * the comment — whichever lies in that direction from the selected node.
+ */
+const navigate = function (mei: MindElixir, key: Grow) {
   const current = currentAnchor(mei)
   if (!current) return
-  const nodeObj = current.nodeObj
-  if (!nodeObj.parent) {
-    selectRootSide(mei, direction)
-  } else if (directionOf(current.closest('.me-main')!) === direction) {
-    selectFirstChild(mei, current)
-  } else {
-    if (!nodeObj.parent?.parent) {
-      selectRoot(mei)
-    } else {
-      selectParent(mei, current)
-    }
+  const node = current.nodeObj
+  const host = current.parentElement as HTMLElement
+  const go = (tpc: Topic | undefined | null) => {
+    if (tpc) mei.selectNode(tpc)
+    return !!tpc
   }
+  if (!node.parent) {
+    const mains = Array.from(mei.map.querySelectorAll<HTMLElement>('.me-main > .me-wrapper'))
+      .filter(w => w.dataset.sit === key)
+      .map(w => w.firstElementChild!.firstElementChild as Topic)
+    if (mains.length) return go(middleOf(mains))
+    if (host.dataset.free === key) return go(middleOf(tpcsIn(freeBoxOf(host))))
+    if (key === 'up') go(commentWrapperOf(host)?.firstChild.firstChild)
+    return
+  }
+  const place = placeOf(current)
+  if (!place) return
+  const wrapper = host.parentElement as HTMLElement
+  if (key === opposite[place.sit]) return go(mei.findEle(node.parent.id))
+  if (key === place.grow) {
+    const children = wrapper.children[1]
+    if (children?.classList.contains('me-children')) return go(tpcsIn(children)[0])
+  }
+  if (key === wrapper.dataset.free && go(tpcsIn(freeBoxOf(host))[0])) return
+  const across = place.sit === 'left' || place.sit === 'right' ? key === 'up' || key === 'down' : key === 'left' || key === 'right'
+  if (across && !isComment(node)) {
+    const before = handlePrevNext(mei, key === 'up' || key === 'left' ? 'previous' : 'next')
+    if (before) return
+  }
+  if (key === 'up') go(commentWrapperOf(host)?.firstChild.firstChild)
 }
+
 // At the end of a sibling run the adjacent node lives in the nearest
 // neighbouring branch on the same side: walk up until an ancestor has a
 // sibling in `direction`, then enter that branch at its outermost child —
@@ -103,7 +109,8 @@ const boundaryBranch = (wrapper: Element, direction: 'previous' | 'next'): Topic
     }
     // step up: wrapper -> its .me-children/.me-main container -> ancestor wrapper
     const container: Element | null = node.parentElement
-    if (!container || container.classList.contains('me-main')) return null
+    // only ordinary children continue into a neighbouring branch
+    if (!container || !container.classList.contains('me-children')) return null
     node = container.parentElement
   }
   return null
@@ -117,11 +124,12 @@ const handlePrevNext = function (mei: MindElixir, direction: 'previous' | 'next'
   const sibling = current.parentElement.parentElement[s]
   if (sibling) {
     mei.selectNode(sibling.firstChild.firstChild)
+    return true
   } else {
     const cousin = boundaryBranch(current.parentElement.parentElement, direction)
     if (cousin) {
       mei.selectNode(cousin)
-      return
+      return true
     }
     // Nowhere to go: keep the anchor. Only re-select when a multi-selection
     // has to collapse — a lone node re-selecting itself would fire a pointless
@@ -129,26 +137,7 @@ const handlePrevNext = function (mei: MindElixir, direction: 'previous' | 'next'
     if (mei.currentNodes && mei.currentNodes.length !== 1) {
       mei.selectNode(current)
     }
-  }
-}
-// top-down layout: Up selects parent, Down selects first child
-const selectDownParent = function (mei: MindElixir, current: Topic) {
-  const nodeObj = current.nodeObj
-  if (!nodeObj.parent) return
-  if (!nodeObj.parent.parent) {
-    selectRoot(mei)
-  } else {
-    selectParent(mei, current)
-  }
-}
-const selectDownChild = function (mei: MindElixir, current: Topic) {
-  const nodeObj = current.nodeObj
-  if (!nodeObj.parent) {
-    const tpcs = mei.map.querySelectorAll('.down>.me-wrapper>.me-parent>.me-tpc')
-    if (tpcs.length === 0) return
-    mei.selectNode(tpcs[Math.ceil(tpcs.length / 2) - 1] as Topic)
-  } else {
-    selectFirstChild(mei, current)
+    return false
   }
 }
 export const handleKeypressZoom = function (mei: MindElixir, direction: 'in' | 'out', offset?: ZoomOffset) {
@@ -249,8 +238,20 @@ export default function (mind: MindElixir, options: boolean | KeypressOptions) {
         mind.insertSibling('after')
       }
     },
+    // as in MindManager: Insert adds a child; Shift+Insert a child of the second kind
+    Insert: e => {
+      if (e.shiftKey) mind.addFreeChild()
+      else mind.addChild()
+    },
+    // Tab jumps between a node's children of the two kinds
     Tab: () => {
-      mind.addChild()
+      const current = currentAnchor(mind)
+      const node = current?.nodeObj
+      const parent = node?.parent
+      if (!node || !parent || isComment(node)) return
+      const otherKind = isFreeChild(node) ? (parent.expanded === false ? [] : parent.children) : parent.freeChildren
+      const target = otherKind?.[0]
+      if (target) mind.selectNode(mind.findEle(target.id))
     },
     F1: () => {
       mind.toCenter()
@@ -269,42 +270,28 @@ export default function (mind: MindElixir, options: boolean | KeypressOptions) {
         mind.moveUpNode()
       } else if (e.metaKey || e.ctrlKey) {
         return mind.initSide()
-      } else if (mind.direction === 3) {
-        const current = currentAnchor(mind)
-        if (current) selectDownParent(mind, current)
       } else {
-        handlePrevNext(mind, 'previous')
+        navigate(mind, 'up')
       }
     },
     ArrowDown: e => {
       if (e.altKey) {
         mind.moveDownNode()
-      } else if (mind.direction === 3) {
-        const current = currentAnchor(mind)
-        if (current) selectDownChild(mind, current)
       } else {
-        handlePrevNext(mind, 'next')
+        navigate(mind, 'down')
       }
     },
     ArrowLeft: e => {
       if (e.metaKey || e.ctrlKey) {
         return mind.initLeft()
       }
-      if (mind.direction === 3) {
-        handlePrevNext(mind, 'previous')
-      } else {
-        handleLeftRight(mind, DirectionClass.LHS)
-      }
+      navigate(mind, 'left')
     },
     ArrowRight: e => {
       if (e.metaKey || e.ctrlKey) {
         return mind.initRight()
       }
-      if (mind.direction === 3) {
-        handlePrevNext(mind, 'next')
-      } else {
-        handleLeftRight(mind, DirectionClass.RHS)
-      }
+      navigate(mind, 'right')
     },
     PageUp: () => {
       return mind.moveUpNode()
@@ -355,6 +342,13 @@ export default function (mind: MindElixir, options: boolean | KeypressOptions) {
       e.preventDefault()
     }
     if (!mind.editable) return
+    // as in MindManager: typing on a selected node starts editing it, the typed
+    // text replacing the old one (Esc brings the old one back)
+    const typed = e.key.length === 1 && e.key !== ' ' && !e.ctrlKey && !e.metaKey && !e.altKey && !e.isComposing
+    if (typed && mind.currentNodes.length === 1 && !mind.currentNode!.nodeObj.dangerouslySetInnerHTML) {
+      mind.editTopic(mind.currentNode!, { text: e.key })
+      return
+    }
     const keyHandler = key2func[e.key]
     keyHandler && keyHandler(e)
   }

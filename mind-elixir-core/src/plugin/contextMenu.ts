@@ -5,6 +5,9 @@ import './contextMenu.css'
 import type { ArrowOptions } from '../arrow'
 import type { LangPack } from '../i18n'
 import { en } from '../i18n'
+import { DOWN, LEFT, RIGHT, SIDE, UP } from '../const'
+import type { Grow } from '../types/index'
+import { isComment, opposite, placeOf } from '../utils/grow'
 
 export type ContextMenuOption = {
   focus?: boolean
@@ -36,8 +39,38 @@ export default function (mind: MindElixir, option: true | ContextMenuOption) {
     li.innerHTML = `<span>${encodeHTML(name)}</span><span ${keyname ? 'class="key"' : ''}>${encodeHTML(keyname)}</span>`
     return li
   }
-  const lang = option.locale!
-  const add_child = createLi('cm-add_child', lang.addChild, 'Tab')
+  const lang = { ...en, ...option.locale! } as Required<LangPack>
+  const add_child = createLi('cm-add_child', lang.addChild, 'Insert')
+  const add_free_child = createLi('cm-add_free_child', lang.addFreeChild, 'Shift + Insert')
+  const add_comment = createLi('cm-add_comment', lang.addComment, '')
+  const outline = createLi('cm-outline', lang.outline, '')
+
+  // where the children grow: one button per direction
+  const growLi = document.createElement('li')
+  growLi.id = 'cm-grow'
+  growLi.className = 'grow'
+  growLi.innerHTML = `<span>${encodeHTML(lang.childrenGrow)}</span>`
+  const growButtons = document.createElement('span')
+  growButtons.className = 'grow-buttons'
+  growLi.appendChild(growButtons)
+  type GrowChoice = Grow | 'both'
+  const growChoices: [GrowChoice, string, string][] = [
+    ['up', '↑', lang.growUp],
+    ['down', '↓', lang.growDown],
+    ['left', '←', lang.growLeft],
+    ['right', '→', lang.growRight],
+    ['both', '↔', lang.growBoth],
+  ]
+  const growButton = new Map<GrowChoice, HTMLButtonElement>()
+  for (const [choice, arrow, title] of growChoices) {
+    const b = document.createElement('button')
+    b.textContent = arrow
+    b.title = title
+    b.dataset.grow = choice
+    growButtons.appendChild(b)
+    growButton.set(choice, b)
+  }
+  const mapDirection: Record<GrowChoice, number> = { left: LEFT, right: RIGHT, both: SIDE, down: DOWN, up: UP }
   const add_parent = createLi('cm-add_parent', lang.addParent, 'Ctrl + Enter')
   const add_sibling = createLi('cm-add_sibling', lang.addSibling, 'Enter')
   const remove_child = createLi('cm-remove_child', lang.removeNode, 'Delete')
@@ -52,9 +85,12 @@ export default function (mind: MindElixir, option: true | ContextMenuOption) {
   const menuUl = document.createElement('ul')
   menuUl.className = 'menu-list'
   menuUl.appendChild(add_child)
+  menuUl.appendChild(add_free_child)
   menuUl.appendChild(add_parent)
   menuUl.appendChild(add_sibling)
+  menuUl.appendChild(add_comment)
   menuUl.appendChild(remove_child)
+  menuUl.appendChild(growLi)
   if (option.focus) {
     menuUl.appendChild(focus)
     menuUl.appendChild(unfocus)
@@ -62,6 +98,7 @@ export default function (mind: MindElixir, option: true | ContextMenuOption) {
   menuUl.appendChild(up)
   menuUl.appendChild(down)
   menuUl.appendChild(summary)
+  menuUl.appendChild(outline)
   if (option.link) {
     menuUl.appendChild(link)
     menuUl.appendChild(linkBidirectional)
@@ -107,6 +144,25 @@ export default function (mind: MindElixir, option: true | ContextMenuOption) {
         add_sibling.className = ''
         remove_child.className = ''
       }
+      const node = (target as Topic).nodeObj
+      const comment = !isRoot && isComment(node)
+      // a comment has no siblings, no parent to insert, no place to move to and no range to summarize
+      if (comment) for (const li of [add_parent, add_sibling, up, down]) li.className = 'disabled'
+      for (const li of [summary, outline]) li.className = comment ? 'disabled' : ''
+      add_comment.className = node.comment || comment ? 'disabled' : ''
+      // the root's children follow the map's direction; any other node chooses, but not back toward its parent
+      const place = isRoot ? null : placeOf(target as Topic)
+      for (const [choice, b] of growButton) {
+        if (isRoot) {
+          b.hidden = false
+          b.disabled = false
+          b.classList.toggle('on', mapDirection[choice] === mind.direction)
+        } else {
+          b.hidden = choice === 'both'
+          b.disabled = !place || choice === opposite[place.sit]
+          b.classList.toggle('on', !!place && choice === place.grow)
+        }
+      }
       menuContainer.hidden = false
 
       menuUl.style.top = ''
@@ -147,6 +203,32 @@ export default function (mind: MindElixir, option: true | ContextMenuOption) {
   add_child.onclick = () => {
     mind.addChild()
     menuContainer.hidden = true
+  }
+  add_free_child.onclick = () => {
+    mind.addFreeChild()
+    menuContainer.hidden = true
+  }
+  add_comment.onclick = () => {
+    if (add_comment.className === 'disabled') return
+    mind.addComment()
+    menuContainer.hidden = true
+  }
+  growButtons.onclick = e => {
+    const b = (e.target as HTMLElement).closest('button')
+    if (!b || b.disabled) return
+    const choice = b.dataset.grow as GrowChoice
+    menuContainer.hidden = true
+    if (isRoot) {
+      const init = { left: mind.initLeft, right: mind.initRight, both: mind.initSide, down: mind.initDown, up: mind.initUp }[choice]
+      if (mapDirection[choice] !== mind.direction) init.call(mind)
+    } else if (mind.currentNode) {
+      mind.setGrow(mind.currentNode, choice as Grow)
+    }
+  }
+  outline.onclick = () => {
+    menuContainer.hidden = true
+    mind.createSummary({ kind: 'outline' })
+    mind.unselectNodes(mind.currentNodes)
   }
   add_parent.onclick = () => {
     mind.insertParent()
@@ -226,6 +308,10 @@ export default function (mind: MindElixir, option: true | ContextMenuOption) {
   return () => {
     // maybe useful?
     add_child.onclick = null
+    add_free_child.onclick = null
+    add_comment.onclick = null
+    growButtons.onclick = null
+    outline.onclick = null
     add_parent.onclick = null
     add_sibling.onclick = null
     remove_child.onclick = null

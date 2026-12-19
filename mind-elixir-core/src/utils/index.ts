@@ -8,18 +8,24 @@ export function encodeHTML(s: string) {
 
 export const isMobile = (): boolean => /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent)
 
+/**
+ * Everything that hangs under a node: its children, its children of the second
+ * kind and its comment. Their `parent` is the node.
+ */
+export const subnodesOf = (node: NodeObj): NodeObj[] => {
+  const out = node.children ? [...node.children] : []
+  if (node.freeChildren) out.push(...node.freeChildren)
+  if (node.comment) out.push(node.comment)
+  return out
+}
+
 export const getObjById = function (id: string, data: NodeObj): NodeObj | null {
-  if (data.id === id) {
-    return data
-  } else if (data.children && data.children.length) {
-    for (let i = 0; i < data.children.length; i++) {
-      const res = getObjById(id, data.children[i])
-      if (res) return res
-    }
-    return null
-  } else {
-    return null
+  if (data.id === id) return data
+  for (const sub of subnodesOf(data)) {
+    const res = getObjById(id, sub)
+    if (res) return res
   }
+  return null
 }
 
 /**
@@ -27,36 +33,27 @@ export const getObjById = function (id: string, data: NodeObj): NodeObj | null {
  */
 export const fillParent = (data: NodeObj, parent?: NodeObj) => {
   data.parent = parent
-  if (data.children) {
-    for (let i = 0; i < data.children.length; i++) {
-      fillParent(data.children[i], data)
-    }
-  }
+  for (const sub of subnodesOf(data)) fillParent(sub, data)
 }
 
 export const setExpand = (node: NodeObj, isExpand: boolean, level?: number) => {
   node.expanded = isExpand
-  if (node.children) {
-    if (level === undefined || level > 0) {
-      const nextLevel = level !== undefined ? level - 1 : undefined
-      node.children.forEach(child => {
-        setExpand(child, isExpand, nextLevel)
-      })
-    } else {
-      node.children.forEach(child => {
-        setExpand(child, false)
-      })
-    }
+  const subs = subnodesOf(node)
+  if (level === undefined || level > 0) {
+    const nextLevel = level !== undefined ? level - 1 : undefined
+    subs.forEach(child => {
+      setExpand(child, isExpand, nextLevel)
+    })
+  } else {
+    subs.forEach(child => {
+      setExpand(child, false)
+    })
   }
 }
 
 export function refreshIds(data: NodeObj) {
   data.id = generateUUID()
-  if (data.children) {
-    for (let i = 0; i < data.children.length; i++) {
-      refreshIds(data.children[i])
-    }
-  }
+  subnodesOf(data).forEach(refreshIds)
 }
 
 export const throttle = <T extends (...args: never[]) => void>(fn: T, wait: number) => {

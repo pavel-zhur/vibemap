@@ -52,6 +52,42 @@
   }
 }
 
+.map-container .context-menu .menu-list li.grow {
+  cursor: default;
+  &:hover {
+    filter: none;
+  }
+  .grow-buttons {
+    float: right;
+    display: flex;
+    gap: 3px;
+  }
+  button {
+    width: 24px;
+    height: 20px;
+    padding: 0;
+    line-height: 18px;
+    font-size: 13px;
+    border: 1px solid var(--panel-border-color);
+    border-radius: 4px;
+    background: var(--panel-bgcolor);
+    color: var(--panel-color);
+    cursor: pointer;
+    &:hover:not(:disabled) {
+      border-color: var(--selected);
+    }
+    &.on {
+      background: var(--selected);
+      border-color: var(--selected);
+      color: #fff;
+    }
+    &:disabled {
+      opacity: 0.3;
+      cursor: default;
+    }
+  }
+}
+
 .map-container .tips {
   position: absolute;
   bottom: 28px;

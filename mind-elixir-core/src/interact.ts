@@ -1,9 +1,10 @@
 import type MindElixir from './index'
-import { DOWN } from './const'
+import { DOWN, UP } from './const'
+import { expanderOf } from './utils/grow'
 import { rmSubline } from './nodeOperation'
 import type { Topic, Wrapper } from './types/dom'
 import type { ExpandNodeOptions, MindElixirData, NodeObj } from './types/index'
-import { fillParent, getTranslate, setExpand } from './utils/index'
+import { fillParent, getOffsetLT, getTranslate, setExpand } from './utils/index'
 
 function collectData(instance: MindElixir) {
   return {
@@ -224,14 +225,14 @@ const getCenterDefault = (mei: MindElixir, forceAlignNodes = false) => {
   let dx, dy
   // Top-down layout content extends asymmetrically below the root, so centering
   // on the root node would misplace the map. Center the whole content box instead.
-  if (mei.alignment === 'nodes' || forceAlignNodes || mei.direction === DOWN) {
+  if (mei.alignment === 'nodes' || forceAlignNodes || mei.direction === DOWN || mei.direction === UP) {
     dx = (container.offsetWidth - nodes.offsetWidth) / 2
     dy = (container.offsetHeight - nodes.offsetHeight) / 2
     map.style.transformOrigin = `50% 50%`
   } else {
-    const root = map.querySelector('.me-root') as HTMLElement
-    const pT = root.offsetTop
-    const pL = root.offsetLeft
+    // the root topic, not `.me-root`, which also holds the root's comment
+    const root = map.querySelector('.me-root > .me-tpc') as HTMLElement
+    const { offsetLeft: pL, offsetTop: pT } = getOffsetLT(nodes, root)
     const pW = root.offsetWidth
     const pH = root.offsetHeight
     dx = container.offsetWidth / 2 - pL - pW / 2
@@ -378,6 +379,20 @@ export const initDown = function (this: MindElixir) {
   this.bus.fire('changeDirection', this.direction)
 }
 
+/**
+ * @function
+ * @instance
+ * @name initUp
+ * @description Child nodes will distribute above the root node (bottom-up layout).
+ * @memberof MapInteraction
+ */
+export const initUp = function (this: MindElixir) {
+  this.direction = 4
+  this.refresh()
+  this.toCenter()
+  this.bus.fire('changeDirection', this.direction)
+}
+
 /** Any node in the subtree that is not explicitly collapsed. */
 const hasAnyExpanded = (node: NodeObj): boolean => node.expanded !== false || (node.children ?? []).some(hasAnyExpanded)
 
@@ -414,7 +429,7 @@ export const expandNode = function (this: MindElixir, el: Topic, isExpand?: bool
   }
 
   const parent = el.parentNode
-  const expander = parent.children[1]!
+  const expander = expanderOf(parent)!
   expander.expanded = node.expanded
   expander.className = 'me-epd' + (node.expanded ? ' minus' : '')
 

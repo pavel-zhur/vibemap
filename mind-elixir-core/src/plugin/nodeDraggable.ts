@@ -1,5 +1,6 @@
 import type MindElixir from '../index'
 import type { Topic } from '../types/dom'
+import { isComment, placeOf } from '../utils/grow'
 
 export type InsertType = 'before' | 'after' | 'in' | null
 
@@ -102,6 +103,8 @@ export function handleNodeDragStart(mind: MindElixir, state: NodeDragState, e: P
 
   // Prevent dragging root node
   if (!target.nodeObj.parent) return false
+  // a comment stays with its node
+  if (isComment(target.nodeObj)) return false
 
   // Store initial position
   state.startX = e.clientX
@@ -195,66 +198,30 @@ export function handleNodeDragMove(mind: MindElixir, state: NodeDragState, e: Po
 
   const threshold = 12 * mind.scaleVal
 
-  if (mind.direction === 3) {
-    // top-down layout: siblings are arranged horizontally, detect left/right
-    const leftMeet = document.elementFromPoint(e.clientX - threshold, e.clientY) as Topic
-    if (canMove(leftMeet, dragged)) {
-      state.meet = leftMeet
-      const rect = leftMeet.getBoundingClientRect()
-      if (e.clientX > rect.x + rect.width) {
-        state.insertType = 'after'
-      } else {
-        state.insertType = 'in'
-      }
-    } else {
-      const rightMeet = document.elementFromPoint(e.clientX + threshold, e.clientY) as Topic
-      if (canMove(rightMeet, dragged)) {
-        state.meet = rightMeet
-        const rect = rightMeet.getBoundingClientRect()
-        if (e.clientX < rect.x) {
-          state.insertType = 'before'
-        } else {
-          state.insertType = 'in'
-        }
-      } else {
-        state.insertType = null
-        state.meet = null
-      }
-    }
-
-    if (state.meet) {
-      insertPreview(state.meet, state.insertType)
-    }
-    return
-  }
-
-  // Check for drop target
-  // minus threshold infers that position of the cursor is above topic
-  const topMeet = document.elementFromPoint(e.clientX, e.clientY - threshold) as Topic
-  if (canMove(topMeet, dragged)) {
-    state.meet = topMeet
-    const rect = topMeet.getBoundingClientRect()
-    const y = rect.y
-    if (e.clientY > y + rect.height) {
-      state.insertType = 'after'
-    } else {
-      state.insertType = 'in'
-    }
-  } else {
-    const bottomMeet = document.elementFromPoint(e.clientX, e.clientY + threshold) as Topic
-    if (canMove(bottomMeet, dragged)) {
-      state.meet = bottomMeet
-      const rect = bottomMeet.getBoundingClientRect()
-      const y = rect.y
-      if (e.clientY < y) {
-        state.insertType = 'before'
-      } else {
-        state.insertType = 'in'
-      }
-    } else {
-      state.insertType = null
-      state.meet = null
-    }
+  // Probe just above/below and just left/right of the pointer for a node to
+  // drop on. Whether the drop goes before/after it or into it follows the way
+  // that node's siblings run: a column (it sits left or right of its parent)
+  // or a row (it sits below or above).
+  const probes: [number, number][] = [
+    [0, -threshold],
+    [0, threshold],
+    [-threshold, 0],
+    [threshold, 0],
+  ]
+  state.meet = null
+  state.insertType = null
+  for (const [dx, dy] of probes) {
+    const meet = document.elementFromPoint(e.clientX + dx, e.clientY + dy) as Topic
+    if (!canMove(meet, dragged)) continue
+    state.meet = meet
+    const rect = meet.getBoundingClientRect()
+    const sit = placeOf(meet)?.sit
+    const inRow = sit === 'down' || sit === 'up'
+    const before = inRow ? e.clientX < rect.x : e.clientY < rect.y
+    const after = inRow ? e.clientX > rect.x + rect.width : e.clientY > rect.y + rect.height
+    // a comment has no siblings to drop among
+    state.insertType = isComment(meet.nodeObj) ? 'in' : before ? 'before' : after ? 'after' : 'in'
+    break
   }
 
   if (state.meet) {

@@ -14,7 +14,8 @@ export interface Wrapper extends HTMLElement {
 
 export interface Parent extends HTMLElement {
   firstChild: Topic
-  children: HTMLCollection & [Topic, Expander | undefined]
+  /** The topic, then the expander and the `.me-comment` box when present — find those two by class. */
+  children: HTMLCollection & [Topic, ...HTMLElement[]]
   parentNode: Wrapper
   parentElement: Wrapper
   nextSibling: Children

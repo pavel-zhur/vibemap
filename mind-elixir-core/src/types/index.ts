@@ -13,9 +13,20 @@ export const DirectionClass = {
   LHS: 'lhs',
   RHS: 'rhs',
   DOWN: 'down',
+  UP: 'up',
 } as const
 
 export type DirectionClass = (typeof DirectionClass)[keyof typeof DirectionClass]
+
+/**
+ * Where the children of a node grow from it. Every node may choose its own,
+ * except back toward its parent: a node that sits to the right of its parent
+ * cannot grow left, one that sits below it cannot grow up, and so on. A node
+ * that does not choose continues the way it sits.
+ *
+ * @public
+ */
+export type Grow = 'up' | 'down' | 'left' | 'right'
 
 /**
  * Before-hook map for node operations. Each hook receives the same arguments as
@@ -95,7 +106,7 @@ type PathString = string
  */
 export interface Options<M = any> {
   el: string | HTMLElement
-  direction?: 0 | 1 | 2 | 3
+  direction?: 0 | 1 | 2 | 3 | 4
   /**
    * Right-to-left text mode, for languages written right to left (Arabic,
    * Hebrew, Persian, Urdu). Adds an `rtl` class to the map container, which
@@ -194,6 +205,25 @@ export interface NodeObj<M = any> {
   hyperLink?: string
   expanded?: boolean
   direction?: Left | Right
+  /**
+   * Where this node's children grow. Absent: they continue the way the node
+   * itself sits from its parent. Not used on the root, whose children follow
+   * the map's `direction`.
+   */
+  grow?: Grow
+  /**
+   * The node's comment: a note that belongs to the node — not a child, not an
+   * attached article. It stands above the node, diagonally to the side, and may
+   * have children of its own, which grow up, left or right.
+   */
+  comment?: NodeObj<M>
+  /**
+   * Children of the second kind. They take no direction of their own: the
+   * layout puts them on a side of the node that is free — not toward the
+   * parent and not where the ordinary children grow. What they mean is up to
+   * the map; the library only keeps them apart and draws them apart.
+   */
+  freeChildren?: NodeObj<M>[]
   image?: {
     url: string
     width: number
@@ -253,7 +283,7 @@ export type MindElixirData<M = any> = {
   nodeData: NodeObj<M>
   arrows?: Arrow<M>[]
   summaries?: Summary[]
-  direction?: 0 | 1 | 2 | 3
+  direction?: 0 | 1 | 2 | 3 | 4
   theme?: Theme<M>
   compact?: boolean
   /**

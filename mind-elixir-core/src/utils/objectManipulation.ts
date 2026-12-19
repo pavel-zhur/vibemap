@@ -1,18 +1,36 @@
 import type { NodeObj } from '../types'
 
+/**
+ * The list a node lives in: its parent's `children`, or its parent's
+ * `freeChildren` when it is a child of the second kind. A comment lives in no
+ * list (`undefined`).
+ */
+export const siblingsOf = (obj: NodeObj): NodeObj[] | undefined => {
+  const parent = obj.parent
+  if (!parent || parent.comment === obj) return undefined
+  if (parent.freeChildren?.includes(obj)) return parent.freeChildren
+  return parent.children
+}
+
 const getSibling = (obj: NodeObj): { siblings: NodeObj[] | undefined; index: number } => {
-  const siblings = obj.parent?.children as NodeObj[]
+  const siblings = siblingsOf(obj)
   const index = siblings?.indexOf(obj) ?? 0
   return { siblings, index }
 }
 
 export function removeNodeObj(obj: NodeObj) {
+  if (obj.parent && obj.parent.comment === obj) {
+    delete obj.parent.comment
+    return 0
+  }
   const { siblings, index } = getSibling(obj)
   if (siblings === undefined) return 0
   // `indexOf` returns -1 when the parent pointer and the children array have
   // drifted apart; `splice(-1, 1)` would then silently drop the LAST sibling.
   if (index === -1) return siblings.length
   siblings.splice(index, 1)
+  // a node keeps no empty list of children of the second kind
+  if (siblings.length === 0 && obj.parent!.freeChildren === siblings) delete obj.parent!.freeChildren
   return siblings.length
 }
 
