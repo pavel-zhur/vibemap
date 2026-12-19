@@ -241,8 +241,8 @@ interface Extent {
 }
 
 /* ---------------------------------------------------------------------------
- * Outlines: a rounded polygon around a range of siblings and everything under
- * them, hugging the topics with a margin.
+ * Outlines: a convex polygon with rounded corners around a range of siblings
+ * and everything under them (topics and lines), with a margin.
  * ------------------------------------------------------------------------- */
 
 /** Space between the topics and an outline that encloses no other outline. */
@@ -250,8 +250,6 @@ const OUTLINE_MARGIN = 10
 /** Extra space for each outline nested inside. */
 const OUTLINE_STEP = 9
 const OUTLINE_RADIUS = 8
-/** Steps of the polygon narrower or lower than this are smoothed away. */
-const OUTLINE_MIN_STEP = 14
 
 const outlineMargin = (level: number) => OUTLINE_MARGIN + (level - 1) * OUTLINE_STEP
 
@@ -323,67 +321,23 @@ export const reserveOutlineSpace = function (mei: MindElixir) {
 }
 
 type Rect = { l: number; t: number; r: number; b: number }
-type Slab = { x0: number; x1: number; t: number; b: number }
+type Point = [number, number]
 
-/**
- * The outline of a set of rectangles as an x-monotone polygon: for every
- * vertical strip, from the highest top to the lowest bottom of what it covers.
- * Empty strips between columns (the gap between a node and its children)
- * become a neck as high as both neighbours share.
- */
-const outlineSlabs = function (rects: Rect[]): Slab[] {
-  const xs = [...new Set(rects.flatMap(r => [r.l, r.r]))].sort((a, b) => a - b)
-  let slabs: (Slab | null)[] = []
-  for (let i = 0; i < xs.length - 1; i++) {
-    const x0 = xs[i]
-    const x1 = xs[i + 1]
-    let t = Infinity
-    let b = -Infinity
-    for (const r of rects) {
-      if (r.l < x1 && r.r > x0) {
-        t = Math.min(t, r.t)
-        b = Math.max(b, r.b)
-      }
+/** The convex hull of `points`, clockwise on screen (monotone chain). */
+const convexHull = function (points: Point[]): Point[] {
+  const pts = [...points].sort((a, b) => a[0] - b[0] || a[1] - b[1])
+  if (pts.length < 3) return pts
+  const cross = (o: Point, a: Point, b: Point) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0])
+  const half = (list: Point[]) => {
+    const out: Point[] = []
+    for (const p of list) {
+      while (out.length >= 2 && cross(out[out.length - 2], out[out.length - 1], p) <= 0) out.pop()
+      out.push(p)
     }
-    slabs.push(t === Infinity ? null : { x0, x1, t, b })
+    out.pop()
+    return out
   }
-  // fill the gaps
-  slabs = slabs.map((slab, i) => {
-    if (slab) return slab
-    const prev = slabs.slice(0, i).reverse().find(Boolean)!
-    const next = slabs.slice(i + 1).find(Boolean)!
-    const t = Math.max(prev.t, next.t)
-    const b = Math.min(prev.b, next.b)
-    return t < b ? { x0: xs[i], x1: xs[i + 1], t, b } : { x0: xs[i], x1: xs[i + 1], t: Math.min(prev.t, next.t), b: Math.max(prev.b, next.b) }
-  })
-  const out = slabs as Slab[]
-  // smooth: merge strips that are too narrow, or steps that are too low, into a neighbour (only ever growing)
-  let changed = true
-  while (changed && out.length > 1) {
-    changed = false
-    for (let i = 0; i < out.length; i++) {
-      const s = out[i]
-      const prev = out[i - 1]
-      const next = out[i + 1]
-      const narrow = s.x1 - s.x0 < OUTLINE_MIN_STEP
-      const lowWith = (o: Slab | undefined) => !!o && Math.abs(o.t - s.t) < OUTLINE_MIN_STEP && Math.abs(o.b - s.b) < OUTLINE_MIN_STEP
-      const same = (o: Slab | undefined) => !!o && o.t === s.t && o.b === s.b
-      let j = -1
-      if (same(next)) j = i + 1
-      else if (narrow || lowWith(prev) || lowWith(next)) {
-        if (lowWith(prev) || (narrow && prev && (!next || prev.x1 - prev.x0 >= next.x1 - next.x0))) j = i - 1
-        else if (next) j = i + 1
-        else if (prev) j = i - 1
-      }
-      if (j === -1) continue
-      const a = out[Math.min(i, j)]
-      const c = out[Math.max(i, j)]
-      out.splice(Math.min(i, j), 2, { x0: a.x0, x1: c.x1, t: Math.min(a.t, c.t), b: Math.max(a.b, c.b) })
-      changed = true
-      break
-    }
-  }
-  return out
+  return [...half(pts), ...half([...pts].reverse())]
 }
 
 /** A closed path through `points` with every corner rounded. */
@@ -405,24 +359,6 @@ const roundedPolygon = function (points: [number, number][]) {
     d += `${i === 0 ? 'M' : 'L'} ${a[0]} ${a[1]} Q ${cur[0]} ${cur[1]} ${b[0]} ${b[1]} `
   }
   return d + 'Z'
-}
-
-const outlinePoints = function (slabs: Slab[]): [number, number][] {
-  const pts: [number, number][] = []
-  for (const s of slabs) pts.push([s.x0, s.t], [s.x1, s.t])
-  for (let i = slabs.length - 1; i >= 0; i--) pts.push([slabs[i].x1, slabs[i].b], [slabs[i].x0, slabs[i].b])
-  // drop repeated points and points in the middle of a straight run
-  const out: [number, number][] = []
-  for (const p of pts) {
-    const last = out[out.length - 1]
-    if (last && last[0] === p[0] && last[1] === p[1]) continue
-    out.push(p)
-  }
-  return out.filter((p, i) => {
-    const a = out[(i - 1 + out.length) % out.length]
-    const b = out[(i + 1) % out.length]
-    return !((a[0] === p[0] && p[0] === b[0]) || (a[1] === p[1] && p[1] === b[1]))
-  })
 }
 
 type Box = { l: number; t: number; r: number; b: number }
@@ -464,7 +400,7 @@ const drawOutline = function (
   summary: Summary,
   level: number,
   inner: Summary[],
-  shapes: Map<string, Slab[]>,
+  shapes: Map<string, Point[]>,
   extents?: Map<string, Extent>
 ) {
   const { id, style } = summary
@@ -482,13 +418,26 @@ const drawOutline = function (
   const rects: Rect[] = areas.map(a => ({ l: a.l - m, t: a.t - m, r: a.r + m, b: a.b + m }))
   // whatever the outlines inside take, with a step of room around them
   for (const s of inner) {
-    for (const slab of shapes.get(s.id) || []) {
-      rects.push({ l: slab.x0 - OUTLINE_STEP, r: slab.x1 + OUTLINE_STEP, t: slab.t - OUTLINE_STEP, b: slab.b + OUTLINE_STEP })
+    for (const [x, y] of shapes.get(s.id) || []) {
+      rects.push({ l: x - OUTLINE_STEP, r: x + OUTLINE_STEP, t: y - OUTLINE_STEP, b: y + OUTLINE_STEP })
     }
   }
-  const slabs = outlineSlabs(rects)
-  shapes.set(id, slabs)
-  const d = roundedPolygon(outlinePoints(slabs))
+  // the smallest convex polygon holding every topic, every line and every inner
+  // outline, each with its margin; the layout keeps everything else out of it
+  // (see `reserveOutlineSpace`)
+  const hull = convexHull(
+    rects.flatMap(
+      r =>
+        [
+          [r.l, r.t],
+          [r.r, r.t],
+          [r.r, r.b],
+          [r.l, r.b],
+        ] as Point[]
+    )
+  )
+  shapes.set(id, hull)
+  const d = roundedPolygon(hull)
   const mainTpc = wrappers[0].closest('.me-main > .me-wrapper')?.querySelector<HTMLElement>('.me-tpc')
   const color = style?.stroke || mainTpc?.style.borderColor || mei.theme.cssVar['--color']
   const group = creatGroup('s-' + id)
@@ -500,10 +449,10 @@ const drawOutline = function (
   group.summaryObj = summary
   mei.outlineSvg.appendChild(group)
   extents?.set(id, {
-    left: slabs[0].x0,
-    right: slabs[slabs.length - 1].x1,
-    top: Math.min(...slabs.map(s => s.t)),
-    bottom: Math.max(...slabs.map(s => s.b)),
+    left: Math.min(...hull.map(p => p[0])),
+    right: Math.max(...hull.map(p => p[0])),
+    top: Math.min(...hull.map(p => p[1])),
+    bottom: Math.max(...hull.map(p => p[1])),
   })
   return group
 }
@@ -777,7 +726,7 @@ export const renderSummary = function (this: MindElixir) {
   const { order, contained } = buildNesting(this.nodeData, this.summaries)
   const levels = outlineLevels(this.nodeData, this.summaries)
   const extents = new Map<string, Extent>()
-  const shapes = new Map<string, Slab[]>()
+  const shapes = new Map<string, Point[]>()
   // draw innermost summaries first so enclosing ones can account for their extents
   for (const summary of order) {
     try {
