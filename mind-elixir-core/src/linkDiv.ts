@@ -1,7 +1,7 @@
 import type MindElixir from './index'
 import { createPath, createLinkSvg } from './utils/svg'
 import { getOffsetLT } from './utils/index'
-import { UNDERLINE, commentLine, freeLine } from './utils/generateBranch'
+import { UNDERLINE, commentLine, freeLine, treeLine } from './utils/generateBranch'
 import { classOfGrow, commentWrapperOf, expanderOf, freeBoxOf, syncLayout } from './utils/grow'
 import { reserveOutlineSpace } from './summary'
 import { directionOf } from './utils/dom'
@@ -134,6 +134,7 @@ const linkDiv = function (this: MindElixir, mainNode?: Wrapper) {
   // Every geometry read happens here, before any path is written.
   const branches: MainBranch[] = []
   const expanders: ExpanderPlace[] = []
+  const rootTree = root.dataset.tree !== undefined
   const palette = this.theme.palette
 
   for (let i = 0; i < mainNodeList.length; i++) {
@@ -145,20 +146,22 @@ const linkDiv = function (this: MindElixir, mainNode?: Wrapper) {
     const direction = directionOf(el.parentNode as Element)
 
     const branchColor = tpc.nodeObj.branchColor || palette[i % palette.length]
-    const d = this.generateMainBranch({
-      pT,
-      pL,
-      pW,
-      pH,
-      cT,
-      cL,
-      cW,
-      cH,
-      direction,
-      containerHeight,
-      containerWidth,
-      bus,
-    })
+    const d = rootTree
+      ? treeLine(rootBox, { L: cL, T: cT, W: cW, H: cH }, 'right', direction === 'up' ? 'up' : 'down', true)
+      : this.generateMainBranch({
+          pT,
+          pL,
+          pW,
+          pH,
+          cT,
+          cL,
+          cW,
+          cH,
+          direction,
+          containerHeight,
+          containerWidth,
+          bus,
+        })
 
     // generate link inside main node
     let subPaths: SubPath[] | null = null
@@ -199,11 +202,18 @@ const linkDiv = function (this: MindElixir, mainNode?: Wrapper) {
 }
 
 /** Where an expander goes: just outside the edge the children leave from. */
-const placeExpander = (el: Expander, tpc: Topic, grow: Grow, boxed: boolean): ExpanderPlace => {
+const placeExpander = (el: Expander, tpc: Topic, grow: Grow, boxed: boolean, treeSide?: 'left' | 'right'): ExpanderPlace => {
   const L = tpc.offsetLeft
   const T = tpc.offsetTop
   const W = tpc.offsetWidth
   const H = tpc.offsetHeight
+  if (treeSide) {
+    // where the tree's line leaves the node
+    const inset = Math.min(18, W / 2)
+    const x = treeSide === 'right' ? L + inset : L + W - inset
+    const y = grow === 'up' ? T : boxed ? T + H : T + H + UNDERLINE
+    return { el, left: x - 9, top: y - 9 }
+  }
   const lineY = boxed ? T + H / 2 : T + H + UNDERLINE
   const out = boxed ? 1 : 13 // a box's expander sits on its border, an underlined node's past its end
   let x: number
@@ -281,14 +291,25 @@ const collectSubPaths = function (
 
   const expander = expanderOf(parent)
   if (!expander) return
-  expanders.push(placeExpander(expander, tpc, grow, boxed))
+  const treeSide = wrapper.dataset.tree as 'left' | 'right' | undefined
+  expanders.push(placeExpander(expander, tpc, grow, boxed, treeSide))
   // `expanded` is set in the layout phase
   if (!expander.expanded) return
   const childrenEl = wrapper.children[1]
   if (!childrenEl?.classList.contains('me-children')) return
   const direction = classOfGrow[grow]
-  // children in a row are boxes; children in a column are underlined
+  // children in a row or a tree are boxes; children in a column are underlined
   const childBoxed = grow === 'down' || grow === 'up'
+  if (treeSide) {
+    for (let i = 0; i < childrenEl.children.length; i++) {
+      const child = childrenEl.children[i] as Wrapper
+      const childTpc = child.firstChild.firstChild
+      const bc = childTpc.nodeObj.branchColor || branchColor
+      pushSubPath(out, treeLine(p, boxOf(ref, childTpc), treeSide, grow, boxed), bc)
+      collectSubPaths(mei, out, expanders, bc, ref, child, true)
+    }
+    return
+  }
   // a row's lines run along it in the gap before it, half the gap away from it
   let bus: number | undefined
   if (childBoxed) {

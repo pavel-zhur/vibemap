@@ -21,6 +21,9 @@ export type LangPack = {
   growLeft?: string
   growRight?: string
   growBoth?: string
+  childrenArrange?: string
+  arrangeRow?: string
+  arrangeTree?: string
 }
 
 export const cn: LangPack = {
@@ -77,6 +80,9 @@ export const en: LangPack = {
   growLeft: 'Left',
   growRight: 'Right',
   growBoth: 'Both sides',
+  childrenArrange: 'Down or up, they stand',
+  arrangeRow: 'Side by side (org chart)',
+  arrangeTree: 'One under another (tree)',
 }
 
 export const ru: LangPack = {
@@ -101,6 +107,9 @@ export const ru: LangPack = {
   growLeft: 'Влево',
   growRight: 'Вправо',
   growBoth: 'В обе стороны',
+  childrenArrange: 'Вниз и вверх — как стоят',
+  arrangeRow: 'Рядом (оргчарт)',
+  arrangeTree: 'Столбиком (дерево)',
 }
 
 export const ja: LangPack = {

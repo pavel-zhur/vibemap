@@ -6,7 +6,7 @@ import type { Children, Topic } from './types/dom'
 import { DirectionClass, type Grow, type NodeObj } from './types/index'
 import { insertNodeObj, insertParentNodeObj, removeNodeObj, moveNodeObj, isDescendantOrSelf, siblingsOf } from './utils/objectManipulation'
 import { addChildDom, removeNodeDom } from './utils/domManipulation'
-import { commentBoxOf, createFreeBox, expanderOf, freeBoxOf, isComment, isFreeChild, opposite, placeOf, renderExtras } from './utils/grow'
+import { commentBoxOf, createFreeBox, expanderOf, freeBoxOf, isComment, isFreeChild, opposite, placeOf, renderExtras, treeSideOf } from './utils/grow'
 import { LEFT, RIGHT, SIDE } from './const'
 
 const typeMap: Record<string, InsertPosition> = {
@@ -366,25 +366,43 @@ export const setNodeTopic = function (this: MindElixir, el: Topic, topic: string
 }
 
 /**
- * Set the way a node's children grow. Turning back toward the parent is not
- * possible; the way the node sits is the default and is not stored. The root
- * follows the map's direction instead (`initLeft` / `initRight` / …).
+ * Set the way a node's children grow, and — for down and up — whether they
+ * stand side by side in a row (`tree: false`, an org chart) or one under
+ * another as an indented tree (`tree: true`). `tree` left out keeps what the
+ * node had. Turning back toward the parent is not possible; what the node
+ * would do anyway (go on its parent's way, as its parent does) is not stored.
+ * On the root only `tree` applies: its direction is the map's
+ * (`initLeft` / `initRight` / …).
  */
-export const setGrow = function (this: MindElixir, el: Topic, grow: Grow) {
+export const setGrow = function (this: MindElixir, el: Topic, grow: Grow, tree?: boolean) {
   const node = el.nodeObj
-  const place = placeOf(el)
-  if (!node.parent || !place) return
-  if (grow === opposite[place.sit]) return
-  const value = grow === place.sit ? undefined : grow
-  if (node.grow === value) return
-  const origin = node.grow
-  if (value) node.grow = value
-  else delete node.grow
+  const before = { grow: node.grow, tree: node.tree }
+  if (!node.parent) {
+    if (tree !== undefined) {
+      if (tree) node.tree = true
+      else delete node.tree
+    }
+  } else {
+    const place = placeOf(el)
+    if (!place || grow === opposite[place.sit]) return
+    if (grow === place.sit) delete node.grow
+    else node.grow = grow
+    if (tree !== undefined) {
+      // what the node does without a word of its own: as its parent, if it goes on its way
+      const parentTree = treeSideOf(el.parentElement.parentElement) !== null
+      const inherited = parentTree && grow === place.sit
+      if (tree === inherited) delete node.tree
+      else node.tree = tree
+    }
+  }
+  if (node.grow === before.grow && node.tree === before.tree) return
   this.linkDiv()
+  // the root's children re-standing moves the whole map, as a direction change does
+  if (!node.parent) this.toCenter()
   this.bus.fire('operation', {
     name: 'setGrow',
     target: node,
-    origin,
+    origin: before,
   })
 }
 

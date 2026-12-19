@@ -2,7 +2,7 @@ import type MindElixir from './index'
 import type { SummarySvg, Topic } from '.'
 import { DirectionClass, type Grow, type NodeObj } from './types/index'
 import { generateUUID, getOffsetLT, setAttributes } from './utils'
-import { classOfGrow, freeBoxOf } from './utils/grow'
+import { classOfGrow, freeBoxOf, treeSideOf } from './utils/grow'
 import { UNDERLINE } from './utils/generateBranch'
 import { createLabel, editSvgText, svgNS } from './utils/svg'
 import { calculatePrecisePosition } from './utils/svg'
@@ -228,8 +228,9 @@ const detachSummary = function (mei: MindElixir, id: string) {
 /** The way the summarized nodes sit from their parent. */
 const getDirection = function (mei: MindElixir, { parent, start }: Summary): DirectionClass {
   const parentObj = mei.findEle(parent).nodeObj
-  const first = mei.findEle(parentObj.children![start].id)
-  const sit = (getWrapper(first).dataset.sit || 'right') as Grow
+  const wrapper = getWrapper(mei.findEle(parentObj.children![start].id))
+  // siblings in an indented tree stand in a column: the bracket goes on its far side
+  const sit = (treeSideOf(wrapper) || wrapper.dataset.sit || 'right') as Grow
   return classOfGrow[sit]
 }
 
@@ -304,7 +305,8 @@ export const reserveOutlineSpace = function (mei: MindElixir) {
     }
     if (!wrappers) continue
     const px = outlineMargin(levels.get(summary.id) || 1) + 4
-    const sit = wrappers[0].dataset.sit
+    const treeSide = treeSideOf(wrappers[0])
+    const sit = treeSide || wrappers[0].dataset.sit
     const inRow = sit === 'down' || sit === 'up'
     // clear of the neighbours on either end of the range
     need(wrappers[0], inRow ? 3 : 0, px)
@@ -390,7 +392,15 @@ const connectorAreas = function (mei: MindElixir, wrapper: HTMLElement): Box[] {
     else out.push({ l: Math.min(...centers), r: Math.max(...centers), t: Math.max(...kids.map(k => k.b)), b: p.t })
   }
   const children = wrapper.children[1]
-  if (children?.classList.contains('me-children')) add(children, wrapper.dataset.grow)
+  if (children?.classList.contains('me-children')) {
+    if (wrapper.dataset.tree) {
+      // an indented tree: the line runs along the column from under the node
+      const kids = Array.from(children.children, w => boxIn(mei, (w.firstElementChild as HTMLElement).firstElementChild as HTMLElement))
+      const xs = [p.l, p.r, ...kids.map(k => (wrapper.dataset.tree === 'right' ? k.l : k.r))]
+      const ys = [p.t, p.b + UNDERLINE, ...kids.map(k => (k.t + k.b) / 2)]
+      out.push({ l: Math.min(...xs), r: Math.max(...xs), t: Math.min(...ys), b: Math.max(...ys) })
+    } else add(children, wrapper.dataset.grow)
+  }
   add(freeBoxOf(host), wrapper.dataset.free)
   return out
 }

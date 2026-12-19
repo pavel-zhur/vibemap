@@ -11,8 +11,8 @@ type OperationBase<Name extends string, Target> = {
 export type NodeOperation =
   | OperationBase<'addChild' | 'insertParent' | 'beginEdit' | 'addComment' | 'addFreeChild' | 'switchChildKind', NodeObj>
   | (OperationBase<'setGrow', NodeObj> & {
-      /** The node's `grow` before. */
-      origin: NodeObj['grow']
+      /** The node's `grow` and `tree` before. */
+      origin: Pick<NodeObj, 'grow' | 'tree'>
     })
   | (OperationBase<'insertSibling', NodeObj> & {
       position: 'before' | 'after'

@@ -155,3 +155,19 @@ export function freeLine(p: Box, c: Box, side: Grow, boxed: boolean) {
   const xm = (x1 + x2) / 2
   return `M ${x1} ${y1} C ${xm} ${y1} ${xm} ${y2} ${x2} ${y2}`
 }
+
+/**
+ * A line of an indented tree: down (or up) along the column from under the
+ * parent's leaning edge, then across into the middle of the child's near side.
+ */
+export function treeLine(p: Box, c: Box, side: 'left' | 'right', grow: Grow, boxed: boolean, radius = 8) {
+  const inset = Math.min(18, p.W / 2)
+  const x1 = side === 'right' ? p.L + inset : p.L + p.W - inset
+  const y1 = grow === 'up' ? p.T : boxed ? p.T + p.H : p.T + p.H + UNDERLINE
+  const x2 = side === 'right' ? c.L : c.L + c.W
+  const y2 = c.T + c.H / 2
+  const sy = y2 > y1 ? 1 : -1
+  const sx = x2 > x1 ? 1 : -1
+  const r = Math.min(radius, Math.abs(y2 - y1), Math.abs(x2 - x1))
+  return `M ${x1} ${y1} V ${y2 - sy * r} Q ${x1} ${y2} ${x1 + sx * r} ${y2} H ${x2}`
+}

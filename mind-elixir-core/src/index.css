@@ -6,6 +6,8 @@
      document this rule is a no-op. Everything that needs RTL declares it
      itself: `.lhs` below, and the whole `&.rtl` text-direction block. */
   direction: ltr;
+  /* how far a tree's children stand in from their parent's topic */
+  --tree-indent: 40px;
   --me-md-accent: var(--selected);
   --me-md-heading: var(--selected);
   p {
@@ -187,6 +189,80 @@
   .me-children {
     display: flex;
   }
+  /* An indented tree: the children one under another (above another when they
+     grow up), shifted to the side the branch leans to, like a file tree. The
+     node keeps to that edge too, and the line runs down along the column. */
+  /* --lead: how far a wrapper's topic stands in from its edge (the padding or
+     margin of its .me-parent below), so that a tree's children stand the same
+     way in from the line under their parent, however the parent sits */
+  .me-wrapper {
+    --lead: var(--node-gap-x);
+  }
+  :is(.me-children, .me-free) > .me-wrapper:is([data-sit="down"], [data-sit="up"]) {
+    --lead: var(--node-gap-y);
+  }
+  .me-main > .me-wrapper {
+    --lead: 10px;
+  }
+  .me-comment > .me-wrapper,
+  .me-wrapper[data-tree] > .me-children > .me-wrapper {
+    --lead: 0px;
+  }
+  .me-wrapper[data-tree] {
+    &[data-tree="right"] {
+      align-items: flex-start;
+      & > .me-children {
+        align-items: flex-start;
+        margin-left: calc(var(--lead) + var(--tree-indent));
+      }
+    }
+    &[data-tree="left"] {
+      align-items: flex-end;
+      & > .me-children {
+        align-items: flex-end;
+        margin-right: calc(var(--lead) + var(--tree-indent));
+      }
+    }
+    &[data-grow="down"] > .me-children {
+      flex-direction: column;
+      margin-top: 0;
+    }
+    &[data-grow="up"] > .me-children {
+      flex-direction: column-reverse;
+      margin-bottom: 0;
+    }
+    & > .me-children > .me-wrapper > .me-parent {
+      margin: var(--node-gap-y) 0 0;
+      padding: 0;
+    }
+    &[data-grow="up"] > .me-children > .me-wrapper > .me-parent {
+      margin: 0 0 var(--node-gap-y);
+    }
+    /* a node in the tree keeps to the column's edge, whatever its own children do */
+    &[data-tree="right"] > .me-children > .me-wrapper {
+      align-items: flex-start;
+    }
+    &[data-tree="left"] > .me-children > .me-wrapper {
+      align-items: flex-end;
+    }
+  }
+  /* the root's children as an indented tree, in a down or up map */
+  .me-nodes.tree {
+    align-items: flex-start;
+    & > .me-main {
+      flex-direction: column;
+      align-items: flex-start;
+      /* the main topics stand 10px in from their wrappers */
+      margin-left: calc(var(--tree-indent) - 10px);
+      & > .me-wrapper {
+        margin: 6px 0;
+        align-items: flex-start;
+      }
+    }
+    &.up > .me-main {
+      flex-direction: column-reverse;
+    }
+  }
   /* a node in a row (its parent grows down or up) is a box joined at its top or bottom */
   .me-children > .me-wrapper[data-sit="down"],
   .me-children > .me-wrapper[data-sit="up"] {
@@ -357,7 +433,11 @@
     }
   }
   /* drop preview of a node in a row: siblings run left to right */
-  .me-wrapper:is([data-sit="down"], [data-sit="up"]) > .me-parent > .me-tpc > .insert-preview {
+  :is(.me-wrapper:not([data-tree]) > .me-children, .me-nodes:not(.tree) > .me-main, .me-free)
+    > .me-wrapper:is([data-sit="down"], [data-sit="up"])
+    > .me-parent
+    > .me-tpc
+    > .insert-preview {
     &.before {
       width: 14px;
       height: 100%;

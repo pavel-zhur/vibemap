@@ -62,13 +62,32 @@ export const commentWrapperOf = (host: Element) => commentBoxOf(host)?.firstElem
 /** The `.me-free` box holding the children of the second kind of a `.me-parent` or `.me-root`. */
 export const freeBoxOf = (host: Element) => childByClass<HTMLElement>(host, 'me-free')
 
-/** The way a rendered node sits and grows, as the last pass laid it out. The root has neither. */
-export const placeOf = (tpc: Topic): { sit: Grow; grow: Grow } | null => {
+/** The side a node's siblings stand as an indented tree on, if they do (its parent's `data-tree`). */
+export const treeSideOf = (wrapper: HTMLElement): Side | null => {
+  const container = wrapper.parentElement
+  const owner = container?.classList.contains('me-main') ? container : container?.classList.contains('me-children') ? container.parentElement : null
+  const side = owner?.dataset.tree
+  return side === 'left' || side === 'right' ? side : null
+}
+
+/**
+ * The way a rendered node sits and grows, as the last pass laid it out. The
+ * root has neither. `column`: its siblings stand one under another (a column,
+ * or an indented tree); otherwise side by side in a row.
+ */
+export const placeOf = (tpc: Topic): { sit: Grow; grow: Grow; tree: boolean; column: boolean; treeSide: Side | null } | null => {
   const wrapper = tpc.parentElement?.parentElement as HTMLElement | null
   if (!wrapper?.classList.contains('me-wrapper')) return null
   const { sit, grow } = wrapper.dataset
   if (!sit || !grow) return null
-  return { sit: sit as Grow, grow: grow as Grow }
+  const treeSide = treeSideOf(wrapper)
+  return {
+    sit: sit as Grow,
+    grow: grow as Grow,
+    tree: wrapper.dataset.tree !== undefined,
+    column: sit === 'left' || sit === 'right' || !!treeSide,
+    treeSide,
+  }
 }
 
 /** Element holding a comment wrapper. */
@@ -104,27 +123,52 @@ const setData = (el: HTMLElement, key: string, value: string) => {
   if (el.dataset[key] !== value) el.dataset[key] = value
 }
 
-const visitExtras = (wrapper: HTMLElement, host: Element, used: Grow[], outward: 'left' | 'right') => {
+type Side = 'left' | 'right'
+
+/** How the parent lays out the node's siblings, as far as the node is concerned. */
+type From = {
+  /** The side the branch leans to: where a node standing in a row puts its comment, and where a tree is indented. */
+  side: Side
+  /** The parent's children stand as an indented tree (and the node continues it if it goes on the same way). */
+  tree: boolean
+}
+
+const setTree = (el: HTMLElement, side: Side | null) => {
+  if (side) setData(el, 'tree', side)
+  else if (el.dataset.tree !== undefined) delete el.dataset.tree
+}
+
+const visitExtras = (wrapper: HTMLElement, host: Element, used: Grow[], outward: Side) => {
   const free = freeSide(used, outward)
   setData(wrapper, 'free', free)
   const comment = commentWrapperOf(host)
-  if (comment) visit(comment, 'up')
+  if (comment) visit(comment, 'up', { side: outward, tree: false })
   const freeBox = freeBoxOf(host)
-  if (freeBox) for (let i = 0; i < freeBox.children.length; i++) visit(freeBox.children[i] as Wrapper, free)
+  if (freeBox) for (let i = 0; i < freeBox.children.length; i++) visit(freeBox.children[i] as Wrapper, free, { side: outward, tree: false })
 }
 
-const visit = (wrapper: Wrapper, sit: Grow) => {
+/**
+ * Whether a node growing down or up stands its children as an indented tree:
+ * its own `tree` if set, otherwise as its parent does when it goes on the
+ * parent's way.
+ */
+export const resolveTree = (node: NodeObj, sit: Grow, grow: Grow, parentTree: boolean) =>
+  (grow === 'down' || grow === 'up') && (node.tree ?? (parentTree && grow === sit))
+
+const visit = (wrapper: Wrapper, sit: Grow, from: From) => {
   const p = wrapper.firstElementChild as Parent
   const node = (p.firstElementChild as Topic).nodeObj
   const grow = resolveGrow(node.grow, sit)
-  const outward = grow === 'left' || (grow !== 'right' && sit === 'left') ? 'left' : 'right'
+  const outward: Side = grow === 'left' || grow === 'right' ? grow : sit === 'left' || sit === 'right' ? sit : from.side
+  const tree = resolveTree(node, sit, grow, from.tree)
   setData(wrapper, 'sit', sit)
   setData(wrapper, 'grow', grow)
   setData(wrapper, 'callout', outward)
-  visitExtras(wrapper, p, [opposite[sit], grow], outward)
+  setTree(wrapper, tree ? outward : null)
+  visitExtras(wrapper, p, tree ? [opposite[sit], grow, outward] : [opposite[sit], grow], outward)
   const children = wrapper.children[1]
   if (children?.classList.contains('me-children')) {
-    for (let i = 0; i < children.children.length; i++) visit(children.children[i] as Wrapper, grow)
+    for (let i = 0; i < children.children.length; i++) visit(children.children[i] as Wrapper, grow, { side: outward, tree })
   }
 }
 
@@ -151,10 +195,15 @@ export const syncLayout = function (mei: MindElixir) {
   const root = mei.nodes.querySelector('.me-root') as HTMLElement | null
   if (!root) return
   setData(root, 'callout', 'right')
-  visitExtras(root, root, rootGrows(mei.direction), 'right')
+  // the root's children stand as a tree in a down or up map when the root says so
+  const rootTree = (mei.direction === DOWN || mei.direction === UP) && !!mei.nodeData.tree
+  setTree(root, rootTree ? 'right' : null)
+  mei.nodes.classList.toggle('tree', rootTree)
+  visitExtras(root, root, rootTree ? [...rootGrows(mei.direction), 'right'] : rootGrows(mei.direction), 'right')
   mei.nodes.querySelectorAll<HTMLElement>(':scope > .me-main').forEach(main => {
     const cls = [DirectionClass.LHS, DirectionClass.RHS, DirectionClass.DOWN, DirectionClass.UP].find(c => main.classList.contains(c))!
     const sit = growOfClass[cls]
-    for (let i = 0; i < main.children.length; i++) visit(main.children[i] as Wrapper, sit)
+    setTree(main, rootTree ? 'right' : null)
+    for (let i = 0; i < main.children.length; i++) visit(main.children[i] as Wrapper, sit, { side: 'right', tree: rootTree })
   })
 }

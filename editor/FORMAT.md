@@ -55,7 +55,7 @@ the second kind). Each of them is a node like any other: its own line, its own i
 `kind: outline`) are `- <label> ^<id>` with their fields under them.
 
 **Order.** Nodes and items keep the map's order. A node's fields come in a fixed order (`direction`,
-`grow`, `expanded`, `branchColor`, `style`, `tags`, `icons`, `hyperLink`, `image`, `note`, …, then any
+`grow`, `tree`, `expanded`, `branchColor`, `style`, `tags`, `icons`, `hyperLink`, `image`, `note`, …, then any
 other field by name, then the fields holding nodes). Writing the same map always gives the same text.
 
 **Left out:** what only says how the map is shown — the theme (each editor follows its own

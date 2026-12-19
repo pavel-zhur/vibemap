@@ -25,11 +25,17 @@ function houseMap() {
     comment: x(n('Весной', [n('Купить семена'), n('Нанять садовника')]), { grow: 'left' }),
   })
   const budget = n('Бюджет', [n('Ремонт'), n('Мебель'), n('Сад')])
-  const root = x(n('Новый дом', [kitchen, bedroom, garden, budget]), { comment: n('Переезд летом') })
+  // children down, one under another: an indented tree
+  const papers = {
+    ...x(n('Документы', [n('Паспорта'), n('Договор', [n('Аренда'), n('Ипотека')]), n('Страховка')]), { grow: 'down' }),
+    tree: true,
+  }
+  const root = x(n('Новый дом', [kitchen, bedroom, garden, budget, papers]), { comment: n('Переезд летом') })
   kitchen.direction = 1
   bedroom.direction = 1
   garden.direction = 0
   budget.direction = 0
+  papers.direction = 1
   return {
     nodeData: root,
     arrows: [],

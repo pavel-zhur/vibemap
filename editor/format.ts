@@ -45,6 +45,7 @@ const NOT_STORED = new Set(['theme'])
 const NODE_ORDER = [
   'direction',
   'grow',
+  'tree',
   'expanded',
   'branchColor',
   'style',

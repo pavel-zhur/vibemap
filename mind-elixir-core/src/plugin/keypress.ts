@@ -76,13 +76,15 @@ const navigate = function (mei: MindElixir, key: Grow) {
   const place = placeOf(current)
   if (!place) return
   const wrapper = host.parentElement as HTMLElement
-  if (key === opposite[place.sit]) return go(mei.findEle(node.parent.id))
+  // in an indented tree the parent is toward the column's edge, the siblings above and below
+  const sit = place.treeSide ?? place.sit
+  if (key === opposite[sit]) return go(mei.findEle(node.parent.id))
   if (key === place.grow) {
     const children = wrapper.children[1]
     if (children?.classList.contains('me-children')) return go(tpcsIn(children)[0])
   }
   if (key === wrapper.dataset.free && go(tpcsIn(freeBoxOf(host))[0])) return
-  const across = place.sit === 'left' || place.sit === 'right' ? key === 'up' || key === 'down' : key === 'left' || key === 'right'
+  const across = sit === 'left' || sit === 'right' ? key === 'up' || key === 'down' : key === 'left' || key === 'right'
   if (across && !isComment(node)) {
     const before = handlePrevNext(mei, key === 'up' || key === 'left' ? 'previous' : 'next')
     if (before) return

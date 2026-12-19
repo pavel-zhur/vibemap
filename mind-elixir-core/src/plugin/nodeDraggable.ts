@@ -215,8 +215,8 @@ export function handleNodeDragMove(mind: MindElixir, state: NodeDragState, e: Po
     if (!canMove(meet, dragged)) continue
     state.meet = meet
     const rect = meet.getBoundingClientRect()
-    const sit = placeOf(meet)?.sit
-    const inRow = sit === 'down' || sit === 'up'
+    const place = placeOf(meet)
+    const inRow = !!place && !place.column
     const before = inRow ? e.clientX < rect.x : e.clientY < rect.y
     const after = inRow ? e.clientX > rect.x + rect.width : e.clientY > rect.y + rect.height
     // a comment has no siblings to drop among

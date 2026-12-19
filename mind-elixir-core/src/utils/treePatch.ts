@@ -233,7 +233,12 @@ export function diffTree(current: NodeObj, target: NodeObj, options?: DiffOption
   for (const [id, t] of tgt) {
     const c = cur.get(id)
     if (!c) continue
-    if (c.node.grow !== t.node.grow || !sameTree(c.node.comment, t.node.comment) || !sameTree(c.node.freeChildren, t.node.freeChildren))
+    if (
+      c.node.grow !== t.node.grow ||
+      c.node.tree !== t.node.tree ||
+      !sameTree(c.node.comment, t.node.comment) ||
+      !sameTree(c.node.freeChildren, t.node.freeChildren)
+    )
       return [{ type: 'resync' }]
   }
 

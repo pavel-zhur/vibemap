@@ -212,6 +212,14 @@ export interface NodeObj<M = any> {
    */
   grow?: Grow
   /**
+   * When the children grow down or up: `true` stands them one under another as
+   * an indented tree, shifted to the side the branch leans to (like a file
+   * tree); `false` puts them side by side in a row (an org chart). Absent: a
+   * node that goes on its parent's way does as its parent; otherwise a row.
+   * On the root it applies to a down or up map.
+   */
+  tree?: boolean
+  /**
    * The node's comment: a note that belongs to the node — not a child, not an
    * attached article. It stands above the node, diagonally to the side, and may
    * have children of its own, which grow up, left or right.

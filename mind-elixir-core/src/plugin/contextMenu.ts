@@ -71,6 +71,26 @@ export default function (mind: MindElixir, option: true | ContextMenuOption) {
     growButton.set(choice, b)
   }
   const mapDirection: Record<GrowChoice, number> = { left: LEFT, right: RIGHT, both: SIDE, down: DOWN, up: UP }
+
+  // down and up: side by side in a row, or one under another as an indented tree
+  const arrangeLi = document.createElement('li')
+  arrangeLi.id = 'cm-arrange'
+  arrangeLi.className = 'grow'
+  arrangeLi.innerHTML = `<span>${encodeHTML(lang.childrenArrange)}</span>`
+  const arrangeButtons = document.createElement('span')
+  arrangeButtons.className = 'grow-buttons'
+  arrangeLi.appendChild(arrangeButtons)
+  const arrangeButton = new Map<boolean, HTMLButtonElement>()
+  for (const [tree, mark, title] of [
+    [false, '┬', lang.arrangeRow],
+    [true, '├', lang.arrangeTree],
+  ] as const) {
+    const b = document.createElement('button')
+    b.textContent = mark
+    b.title = title
+    arrangeButtons.appendChild(b)
+    arrangeButton.set(tree, b)
+  }
   const add_parent = createLi('cm-add_parent', lang.addParent, 'Ctrl + Enter')
   const add_sibling = createLi('cm-add_sibling', lang.addSibling, 'Enter')
   const remove_child = createLi('cm-remove_child', lang.removeNode, 'Delete')
@@ -91,6 +111,7 @@ export default function (mind: MindElixir, option: true | ContextMenuOption) {
   menuUl.appendChild(add_comment)
   menuUl.appendChild(remove_child)
   menuUl.appendChild(growLi)
+  menuUl.appendChild(arrangeLi)
   if (option.focus) {
     menuUl.appendChild(focus)
     menuUl.appendChild(unfocus)
@@ -163,6 +184,11 @@ export default function (mind: MindElixir, option: true | ContextMenuOption) {
           b.classList.toggle('on', !!place && choice === place.grow)
         }
       }
+      // the row / tree choice is there when the children grow down or up
+      const vertical = isRoot ? mind.direction === DOWN || mind.direction === UP : place?.grow === 'down' || place?.grow === 'up'
+      const isTree = isRoot ? !!mind.nodeData.tree : !!place?.tree
+      arrangeLi.className = vertical ? 'grow' : 'grow disabled'
+      for (const [tree, b] of arrangeButton) b.classList.toggle('on', tree === isTree)
       menuContainer.hidden = false
 
       menuUl.style.top = ''
@@ -224,6 +250,14 @@ export default function (mind: MindElixir, option: true | ContextMenuOption) {
     } else if (mind.currentNode) {
       mind.setGrow(mind.currentNode, choice as Grow)
     }
+  }
+  arrangeButtons.onclick = e => {
+    const b = (e.target as HTMLElement).closest('button')
+    if (!b || !mind.currentNode) return
+    const tree = arrangeButton.get(true) === b
+    menuContainer.hidden = true
+    const place = placeOf(mind.currentNode)
+    mind.setGrow(mind.currentNode, place ? place.grow : 'down', tree)
   }
   outline.onclick = () => {
     menuContainer.hidden = true
@@ -311,6 +345,7 @@ export default function (mind: MindElixir, option: true | ContextMenuOption) {
     add_free_child.onclick = null
     add_comment.onclick = null
     growButtons.onclick = null
+    arrangeButtons.onclick = null
     outline.onclick = null
     add_parent.onclick = null
     add_sibling.onclick = null
